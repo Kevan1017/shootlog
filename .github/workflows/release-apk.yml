@@ -1,0 +1,92 @@
+name: release-apk
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # 只有 release: 开头的提交或手动运行才构建，避免日常提交消耗额度
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.event.head_commit.message, 'release:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.9
+          channel: stable
+          cache: true
+
+      - name: Android SDK 36 与 NDK
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+
+      - name: 还原签名
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PWD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PWD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/shootlog-release.jks"
+          cat > android/key.properties <<EOF
+          storeFile=$RUNNER_TEMP/shootlog-release.jks
+          storePassword=$STORE_PWD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PWD
+          EOF
+
+      - name: 构建 APK
+        run: |
+          flutter pub get
+          flutter build apk --release
+
+      - name: 读取版本号
+        id: ver
+        run: |
+          VERSION=$(awk '/^version:/{print $2; exit}' pubspec.yaml)
+          NAME=${VERSION%%+*}
+          echo "tag=v$NAME" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: 留存构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: 发布 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          NAME: ${{ steps.ver.outputs.name }}
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          cp "$APK" "/tmp/shootlog-$NAME.apk"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "发行版 $TAG 已存在，覆盖附件"
+            gh release upload "$TAG" "/tmp/shootlog-$NAME.apk" --clobber
+          else
+            NOTES=$(git log -1 --pretty=%B | tail -n +2)
+            [ -n "$NOTES" ] || NOTES="发布 $TAG"
+            gh release create "$TAG" "/tmp/shootlog-$NAME.apk" \
+              --target "$GITHUB_SHA" --title "$TAG" --notes "$NOTES"
+          fi
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/shootlog-$NAME.apk"

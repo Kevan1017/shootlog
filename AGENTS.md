@@ -170,3 +170,4 @@ GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist\shootlogd-li
 4. **Gradle 发行包**：`services.gradle.org` 会跳转 GitHub，直连超时。已把官方 `gradle-9.3.1-all.zip` 从腾讯镜像预置到 `D:\dev\gradle-home\wrapper\dists\gradle-9.3.1-all\` 下，缓存被清后需重新预置。
 5. **sqlite3 原生库**：native assets 钩子默认从 GitHub Releases 下载并校验 SHA-256。本机已预置在工程 `.dart_tool/hooks_runner/shared/sqlite3/build/download-<sha256前8位>/libsqlite3.so`；`flutter clean` 会清掉，届时需开代理（`127.0.0.1:7890`，钩子读取 `HTTP(S)_PROXY`）重跑，或按同样哈希重新预置。
 6. **schema 迁移**：开发期一律不做增量迁移；版本不一致时启动清空整库并按当前定义重建，数据可丢（见第 7 节）。
+7. **构建与发布全在 GitHub（2026-12-13 更新）**：源码、CI、发行版统一在 GitHub 仓库 `shootlog`。`.github/workflows/release-apk.yml` 在 `release:` 开头的提交或手动触发时构建签名 APK 并创建 GitHub Release；签名密钥只存 GitHub Actions secrets，发版用内置 `GITHUB_TOKEN`（`permissions: contents: write`）。本地备用 `tools/release.ps1`。Gitee Go 已弃用并删除 `.workflow/`：社区版参数不会下发到构建步骤，yml `variables:` 明文且限 256 字符，无法安全传 keystore。构建在 GitHub 机器上执行，不受本机直连 GitHub 超时影响。
