@@ -31,13 +31,23 @@ KEY_PWD=$(pick "${7:-}" "${8:-}")
 TOKEN=$(pick "${9:-}" "${10:-}")
 
 echo "参数长度: keystore=${#KEYSTORE_B64} storePwd=${#STORE_PWD} alias=${#KEY_ALIAS} keyPwd=${#KEY_PWD} token=${#TOKEN}"
-for v in SYSTEM_PARAMETER_RESULT_DIR SYSTEM_FILE_PARAMETER_CACHE; do
-  d=$(printenv "$v" || true)
-  echo "$v=$d"
-  if [ -n "$d" ] && [ -d "$d" ]; then
-    find "$d" -maxdepth 3 -printf '%y %p %s\n' 2>/dev/null | head -80 || true
+echo "探查 .system 目录:"
+find /root/workspace/.system -maxdepth 4 -printf '%y %p %s\n' 2>/dev/null | head -100 || true
+for f in "$(printenv SYSTEM_PARAMETER_RESULT_DIR || true)" "$(printenv SYSTEM_FILE_PARAMETER_CACHE || true)"; do
+  echo "== $f"
+  if [ -d "$f" ]; then
+    ls -la "$f" 2>/dev/null || true
+  elif [ -f "$f" ]; then
+    echo "文件大小: $(wc -c < "$f")"
+    echo "开头20字符: $(head -c 20 "$f" 2>/dev/null | tr -d '\0')"
+    echo "键名: $(head -c 4000 "$f" 2>/dev/null | grep -o -E '^[A-Za-z_][A-Za-z0-9_]*=' | head -20 | tr '\n' ' ')"
+    echo "JSON键名: $(head -c 4000 "$f" 2>/dev/null | grep -o -E '"[A-Za-z_][A-Za-z0-9_]*":' | head -20 | tr '\n' ' ')"
+  else
+    echo "路径不存在"
   fi
 done
+echo "引用参数名的文件:"
+grep -rl 'ANDROID_KEYSTORE_BASE64' /root/workspace/.system /opt 2>/dev/null | head -10 || true
 missing=""
 [ -n "$KEYSTORE_B64" ] || missing="$missing ANDROID_KEYSTORE_BASE64"
 [ -n "$STORE_PWD" ] || missing="$missing ANDROID_STORE_PASSWORD"
