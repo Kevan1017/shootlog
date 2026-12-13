@@ -23,11 +23,20 @@ case "$MSG" in
     ;;
 esac
 
-KEYSTORE_B64=${1:-${ANDROID_KEYSTORE_BASE64:-}}
-STORE_PWD=${2:-${ANDROID_STORE_PASSWORD:-}}
-KEY_ALIAS=${3:-${ANDROID_KEY_ALIAS:-}}
-KEY_PWD=${4:-${ANDROID_KEY_PASSWORD:-}}
-TOKEN=${5:-${RELEASE_TOKEN:-}}
+pick() { if [ -n "$1" ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+KEYSTORE_B64=$(pick "${1:-}" "${2:-}")
+STORE_PWD=$(pick "${3:-}" "${4:-}")
+KEY_ALIAS=$(pick "${5:-}" "${6:-}")
+KEY_PWD=$(pick "${7:-}" "${8:-}")
+TOKEN=$(pick "${9:-}" "${10:-}")
+
+echo "参数调试: arg1=${#1} arg2=${#2} arg3=${#3} arg4=${#4} arg5=${#5} arg6=${#6} arg7=${#7} arg8=${#8} arg9=${#9} arg10=${#10}"
+echo "环境参数: GITEE_PARAMS=${GITEE_PARAMS:-<unset>}"
+env | cut -d= -f1 | grep -E 'ANDROID|TOKEN|PARAM' || true
+if [ -n "${GITEE_PARAMS:-}" ] && [ -f "${GITEE_PARAMS:-}" ]; then
+  echo "参数文件内容(仅键与值长度):"
+  awk -F= 'NF>=2{ key=$1; sub("^[^=]*=", "", $0); printf "%s=%d\n", key, length($0) }' "$GITEE_PARAMS" || true
+fi
 
 missing=""
 [ -n "$KEYSTORE_B64" ] || missing="$missing ANDROID_KEYSTORE_BASE64"
