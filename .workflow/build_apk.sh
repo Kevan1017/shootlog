@@ -27,14 +27,14 @@ KEYSTORE_B64=${1:-${ANDROID_KEYSTORE_BASE64:-}}
 STORE_PWD=${2:-${ANDROID_STORE_PASSWORD:-}}
 KEY_ALIAS=${3:-${ANDROID_KEY_ALIAS:-}}
 KEY_PWD=${4:-${ANDROID_KEY_PASSWORD:-}}
-TOKEN=${5:-${GITEE_TOKEN:-}}
+TOKEN=${5:-${RELEASE_TOKEN:-}}
 
 missing=""
 [ -n "$KEYSTORE_B64" ] || missing="$missing ANDROID_KEYSTORE_BASE64"
 [ -n "$STORE_PWD" ] || missing="$missing ANDROID_STORE_PASSWORD"
 [ -n "$KEY_ALIAS" ] || missing="$missing ANDROID_KEY_ALIAS"
 [ -n "$KEY_PWD" ] || missing="$missing ANDROID_KEY_PASSWORD"
-[ -n "$TOKEN" ] || missing="$missing GITEE_TOKEN"
+[ -n "$TOKEN" ] || missing="$missing RELEASE_TOKEN"
 if [ -n "$missing" ]; then
   echo "缺少流水线变量:$missing"
   echo "请检查流水线「参数设置」中是否已添加，且 Yml 命令里用 \${参数名} 引用"
