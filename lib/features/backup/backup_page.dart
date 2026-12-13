@@ -196,6 +196,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     );
   }
 
+  Future<void> _manageServer() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const _ServerManageSheet(),
+    );
+  }
+
   Future<void> _manageLocal() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -522,6 +530,11 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),
+                              ),
+                              TextButton(
+                                key: const Key('server_manage'),
+                                onPressed: _manageServer,
+                                child: const Text('管理'),
                               ),
                               _AutoBackupToggle(
                                 key: const Key('server_backup_toggle'),
@@ -1607,6 +1620,301 @@ class _WebDavManageSheetState extends ConsumerState<_WebDavManageSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ServerManageSheet extends ConsumerStatefulWidget {
+  const _ServerManageSheet();
+
+  @override
+  ConsumerState<_ServerManageSheet> createState() => _ServerManageSheetState();
+}
+
+class _ServerManageSheetState extends ConsumerState<_ServerManageSheet> {
+  List<BackupItem> _items = const [];
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final items = await ref.read(backupApiProvider).list();
+      if (!mounted) return;
+      setState(() => _items = items);
+    } on BackupApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = '云端备份加载失败，请稍后重试');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<bool> _confirmDelete(String filename) {
+    return showAppConfirmSheet(
+      context,
+      title: '删除备份',
+      message: '删除「$filename」后不可恢复。',
+      confirmLabel: '删除',
+      destructive: true,
+      icon: Icons.delete_outline,
+      confirmKey: const Key('confirm_delete_server'),
+    );
+  }
+
+  Future<void> _download(BackupItem item) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final bytes = await ref.read(backupApiProvider).download(item.id);
+      final dir = await getTemporaryDirectory();
+      await _cleanupOldShares(dir, item.filename);
+      final file = File(p.join(dir.path, item.filename));
+      await file.writeAsBytes(bytes, flush: true);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'application/zip')],
+          subject: item.filename,
+        ),
+      );
+    } on BackupApiException catch (e) {
+      _toast(e.message);
+    } catch (_) {
+      _toast('下载失败，请稍后重试');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _delete(BackupItem item) async {
+    if (_busy) return;
+    if (!await _confirmDelete(item.filename)) return;
+
+    setState(() => _busy = true);
+    try {
+      await ref.read(backupApiProvider).delete(item.id);
+      _toast('已删除');
+      await _load();
+    } on BackupApiException catch (e) {
+      _toast(e.message);
+    } catch (_) {
+      _toast('删除失败，请稍后重试');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    showAppToast(context, message);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 10, 20, 0),
+              child: SheetHandle(),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 8, 0),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      '云端备份管理',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '刷新',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _loading ? null : _load,
+                    icon: const Icon(Icons.refresh, size: 20),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                children: [
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 24),
+                      child: Center(child: AppSpinner(size: 22)),
+                    )
+                  else if (_error != null)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _error!,
+                          style: TextStyle(fontSize: 13, color: scheme.error),
+                        ),
+                        TextButton(onPressed: _load, child: const Text('重试')),
+                      ],
+                    )
+                  else if (_items.isEmpty)
+                    const AppEmptyState(
+                      topPadding: 24,
+                      icon: Icons.cloud_off_outlined,
+                      title: '还没有云端备份',
+                      hint: '点「立即备份」创建第一份',
+                    )
+                  else ...[
+                    for (final group in [
+                      ('手动备份', _items.where((item) => !item.auto).toList()),
+                      ('自动备份', _items.where((item) => item.auto).toList()),
+                    ])
+                      if (group.$2.isNotEmpty) ...[
+                        AppSectionLabel(group.$1),
+                        const SizedBox(height: 8),
+                        AppCard(
+                          padding: EdgeInsets.zero,
+                          child: Column(
+                            children: [
+                              for (
+                                var index = 0;
+                                index < group.$2.length;
+                                index++
+                              ) ...[
+                                if (index > 0)
+                                  const Divider(indent: 16, endIndent: 16),
+                                _ServerBackupRow(
+                                  item: group.$2[index],
+                                  onDownload: () =>
+                                      _download(group.$2[index]),
+                                  onDelete: () => _delete(group.$2[index]),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ServerBackupRow extends StatelessWidget {
+  const _ServerBackupRow({
+    required this.item,
+    required this.onDownload,
+    required this.onDelete,
+  });
+
+  final BackupItem item;
+  final VoidCallback onDownload;
+  final VoidCallback onDelete;
+
+  Future<void> _openMenu(BuildContext context) async {
+    final action = await showAppMenuSheet<String>(
+      context,
+      title: item.filename,
+      items: [
+        AppMenuItem(
+          value: 'download',
+          label: '下载',
+          icon: Icons.download_outlined,
+          key: ValueKey('server_download_${item.id}'),
+        ),
+        AppMenuItem(
+          value: 'delete',
+          label: '删除',
+          icon: Icons.delete_outline,
+          destructive: true,
+          key: ValueKey('server_delete_${item.id}'),
+        ),
+      ],
+    );
+    switch (action) {
+      case 'download':
+        onDownload();
+      case 'delete':
+        onDelete();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final meta = [
+      formatBackupSize(item.size),
+      formatDateTimeMinute(item.createdAt),
+    ].join(' · ');
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.filename,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  meta,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            key: ValueKey('server_menu_${item.id}'),
+            tooltip: '更多',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.more_vert, size: 20),
+            onPressed: () => _openMenu(context),
+          ),
+        ],
       ),
     );
   }
