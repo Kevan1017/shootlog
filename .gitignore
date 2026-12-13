@@ -47,6 +47,36 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
+# golden 测试失败时自动生成的对比图（含子目录）
+**/failures/
+
+# 安装包与导出物，禁止进仓库
+*.apk
+*.aab
+*.ipa
+
+# 本地环境与覆盖配置
+.env
+.env.local
+pubspec_overrides.yaml
+
+# 系统与编辑器临时文件
+*.tmp
+*.bak
+*.orig
+Thumbs.db
+desktop.ini
+
+# AI 助手本地目录
+.claude/
+/.qoder/
+
+# 内部文档：只保留在本地，不进公开仓库
+/AGENTS.md
+/开发方案.md
+/功能清单.md
+/本地开发命令.md
+
 # Signing
 /android/key.properties
 *.jks

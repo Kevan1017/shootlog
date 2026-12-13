@@ -10,6 +10,7 @@ import '../auth/change_password_page.dart';
 import '../auth/login_page.dart';
 import '../backup/auto_backup_controller.dart';
 import '../backup/backup_page.dart';
+import '../update/update_check_row.dart';
 
 class AccountPage extends ConsumerWidget {
   const AccountPage({super.key});
@@ -96,6 +97,8 @@ class AccountPage extends ConsumerWidget {
                         )
                       : null,
                 ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                const UpdateCheckRow(),
               ],
             ),
           ),
