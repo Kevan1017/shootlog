@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 set -o pipefail
+set +x
 
 # 以仓库根目录为工作目录执行
 cd "$(dirname "$0")/.."
@@ -22,12 +23,24 @@ case "$MSG" in
     ;;
 esac
 
-for v in ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD GITEE_TOKEN; do
-  if [ -z "$(printenv "$v" || true)" ]; then
-    echo "缺少流水线变量: $v"
-    exit 1
-  fi
-done
+KEYSTORE_B64=${1:-${ANDROID_KEYSTORE_BASE64:-}}
+STORE_PWD=${2:-${ANDROID_STORE_PASSWORD:-}}
+KEY_ALIAS=${3:-${ANDROID_KEY_ALIAS:-}}
+KEY_PWD=${4:-${ANDROID_KEY_PASSWORD:-}}
+TOKEN=${5:-${GITEE_TOKEN:-}}
+
+missing=""
+[ -n "$KEYSTORE_B64" ] || missing="$missing ANDROID_KEYSTORE_BASE64"
+[ -n "$STORE_PWD" ] || missing="$missing ANDROID_STORE_PASSWORD"
+[ -n "$KEY_ALIAS" ] || missing="$missing ANDROID_KEY_ALIAS"
+[ -n "$KEY_PWD" ] || missing="$missing ANDROID_KEY_PASSWORD"
+[ -n "$TOKEN" ] || missing="$missing GITEE_TOKEN"
+if [ -n "$missing" ]; then
+  echo "缺少流水线变量:$missing"
+  echo "请检查流水线「参数设置」中是否已添加，且 Yml 命令里用 \${参数名} 引用"
+  exit 1
+fi
+echo "参数长度: keystore=${#KEYSTORE_B64} storePwd=${#STORE_PWD} alias=${#KEY_ALIAS} keyPwd=${#KEY_PWD} token=${#TOKEN}"
 
 echo "=== 1/7 基础工具与 JDK 17 ==="
 apt-get update -qq
@@ -54,12 +67,18 @@ if [ ! -d /root/android-sdk/platforms/android-36 ]; then
 fi
 
 echo "=== 4/7 还原签名 ==="
-echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > /root/shootlog-release.jks
+KS_SIZE=$(printf '%s' "$KEYSTORE_B64" | base64 -d 2>/dev/null | wc -c)
+echo "keystore 解码后字节数: $KS_SIZE"
+if [ "$KS_SIZE" -lt 1000 ]; then
+  echo "keystore 数据异常：base64 可能被截断（参数值有长度限制）"
+  exit 1
+fi
+printf '%s' "$KEYSTORE_B64" | base64 -d > /root/shootlog-release.jks
 cat > android/key.properties <<EOF
 storeFile=/root/shootlog-release.jks
-storePassword=$ANDROID_STORE_PASSWORD
-keyAlias=$ANDROID_KEY_ALIAS
-keyPassword=$ANDROID_KEY_PASSWORD
+storePassword=$STORE_PWD
+keyAlias=$KEY_ALIAS
+keyPassword=$KEY_PWD
 EOF
 
 echo "=== 5/7 国内镜像 ==="
@@ -91,14 +110,14 @@ VERSION=$(awk '/^version:/{print $2; exit}' pubspec.yaml)
 NAME=${VERSION%%+*}
 TAG="v$NAME"
 echo "版本: $VERSION -> 发行版 $TAG"
-CODE=$(curl -s -o /dev/null -w '%{http_code}' "https://gitee.com/api/v5/repos/lrevan/shootlog/releases/tags/$TAG?access_token=$GITEE_TOKEN")
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "https://gitee.com/api/v5/repos/lrevan/shootlog/releases/tags/$TAG?access_token=$TOKEN")
 if [ "$CODE" = "200" ]; then
   echo "发行版 $TAG 已存在，跳过发布（需要重发请先删掉旧发行版）"
   exit 0
 fi
 cp build/app/outputs/flutter-apk/app-release.apk "/tmp/shootlog-$NAME.apk"
 REL=$(curl -s -X POST "https://gitee.com/api/v5/repos/lrevan/shootlog/releases" \
-  --data-urlencode "access_token=$GITEE_TOKEN" \
+  --data-urlencode "access_token=$TOKEN" \
   --data-urlencode "tag_name=$TAG" \
   --data-urlencode "target_commitish=master" \
   --data-urlencode "name=$TAG" \
@@ -110,6 +129,6 @@ if [ -z "$REL_ID" ]; then
   exit 1
 fi
 echo "release id: $REL_ID"
-curl -sf -X POST "https://gitee.com/api/v5/repos/lrevan/shootlog/releases/$REL_ID/attach_files?access_token=$GITEE_TOKEN" \
+curl -sf -X POST "https://gitee.com/api/v5/repos/lrevan/shootlog/releases/$REL_ID/attach_files?access_token=$TOKEN" \
   -F "file=@/tmp/shootlog-$NAME.apk"
 echo "发行版 $TAG 发布完成"
