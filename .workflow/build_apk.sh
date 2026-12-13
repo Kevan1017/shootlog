@@ -30,14 +30,14 @@ KEY_ALIAS=$(pick "${5:-}" "${6:-}")
 KEY_PWD=$(pick "${7:-}" "${8:-}")
 TOKEN=$(pick "${9:-}" "${10:-}")
 
-echo "参数调试: arg1=${#1} arg2=${#2} arg3=${#3} arg4=${#4} arg5=${#5} arg6=${#6} arg7=${#7} arg8=${#8} arg9=${#9} arg10=${#10}"
-echo "环境参数: GITEE_PARAMS=${GITEE_PARAMS:-<unset>}"
-env | cut -d= -f1 | grep -E 'ANDROID|TOKEN|PARAM' || true
-if [ -n "${GITEE_PARAMS:-}" ] && [ -f "${GITEE_PARAMS:-}" ]; then
-  echo "参数文件内容(仅键与值长度):"
-  awk -F= 'NF>=2{ key=$1; sub("^[^=]*=", "", $0); printf "%s=%d\n", key, length($0) }' "$GITEE_PARAMS" || true
-fi
-
+echo "参数长度: keystore=${#KEYSTORE_B64} storePwd=${#STORE_PWD} alias=${#KEY_ALIAS} keyPwd=${#KEY_PWD} token=${#TOKEN}"
+for v in SYSTEM_PARAMETER_RESULT_DIR SYSTEM_FILE_PARAMETER_CACHE; do
+  d=$(printenv "$v" || true)
+  echo "$v=$d"
+  if [ -n "$d" ] && [ -d "$d" ]; then
+    find "$d" -maxdepth 3 -printf '%y %p %s\n' 2>/dev/null | head -80 || true
+  fi
+done
 missing=""
 [ -n "$KEYSTORE_B64" ] || missing="$missing ANDROID_KEYSTORE_BASE64"
 [ -n "$STORE_PWD" ] || missing="$missing ANDROID_STORE_PASSWORD"
@@ -49,7 +49,11 @@ if [ -n "$missing" ]; then
   echo "请检查流水线「参数设置」中是否已添加，且 Yml 命令里用 \${参数名} 引用"
   exit 1
 fi
-echo "参数长度: keystore=${#KEYSTORE_B64} storePwd=${#STORE_PWD} alias=${#KEY_ALIAS} keyPwd=${#KEY_PWD} token=${#TOKEN}"
+
+if [ "${#KEYSTORE_B64}" -lt 1000 ]; then
+  echo "keystore 参数长度不足（${#KEYSTORE_B64}），占位符未被替换成实际值，提前退出"
+  exit 1
+fi
 
 echo "=== 1/7 基础工具与 JDK 17 ==="
 apt-get update -qq

@@ -20,7 +20,7 @@ stages:
         displayName: Flutter 构建 APK
         nodejsVersion: '20'
         commands:
-          - bash .workflow/build_apk.sh "${ANDROID_KEYSTORE_BASE64}" "{ANDROID_KEYSTORE_BASE64}" "${ANDROID_STORE_PASSWORD}" "{ANDROID_STORE_PASSWORD}" "${ANDROID_KEY_ALIAS}" "{ANDROID_KEY_ALIAS}" "${ANDROID_KEY_PASSWORD}" "{ANDROID_KEY_PASSWORD}" "${RELEASE_TOKEN}" "{RELEASE_TOKEN}"
+          - bash .workflow/build_apk.sh "${ANDROID_KEYSTORE_BASE64}" "${ANDROID_STORE_PASSWORD}" "${ANDROID_KEY_ALIAS}" "${ANDROID_KEY_PASSWORD}" "${RELEASE_TOKEN}"
         artifacts:
           - name: BUILD_ARTIFACT
             path:
