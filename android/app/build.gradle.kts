@@ -55,6 +55,8 @@ android {
         debug {
             // debug 与 release 使用同一签名，避免两者互相无法覆盖安装。
             signingConfig = signingConfigs.getByName("release")
+            // 开发包与正式包分开安装与存储，避免开发版碰正式数据。
+            applicationIdSuffix = ".debug"
         }
     }
 }

@@ -12,10 +12,17 @@ import '../../core/widgets/time_picker_sheet.dart';
 import '../../data/repositories/repository_providers.dart';
 import '../../data/repositories/work_log_repository.dart';
 
-/// 跨夜时结束早于开始，按次日计算。
+/// 跨夜时结束早于开始，按次日计算；结果按 0.5 小时步长向下取整。
 int? segmentAutoMinutes(int? start, int? end) {
   if (start == null || end == null || start == end) return null;
-  return end > start ? end - start : end + 24 * 60 - start;
+  final raw = end > start ? end - start : end + 24 * 60 - start;
+  return raw ~/ 30 * 30;
+}
+
+/// 当前时间向下取整到 5 分钟，作为时间选择器的默认起点。
+int _nowRoundedMinutes() {
+  final now = DateTime.now();
+  return (now.hour * 60 + now.minute) ~/ 5 * 5;
 }
 
 class WorkLogFormSheet extends ConsumerStatefulWidget {
@@ -114,11 +121,14 @@ class _WorkLogFormSheetState extends ConsumerState<WorkLogFormSheet> {
   }
 
   Future<void> _pickTime(_SegmentDraft segment, {required bool start}) async {
+    final now = _nowRoundedMinutes();
+    final initial = start
+        ? segment.start ?? now
+        : segment.end ?? ((segment.start ?? now) + 60) % (24 * 60);
     final picked = await showTimePickerSheet(
       context,
       title: start ? '选择开始时间' : '选择结束时间',
-      initialMinutes: (start ? segment.start : segment.end) ??
-          (start ? 18 * 60 : 19 * 60),
+      initialMinutes: initial,
     );
     if (picked == null || !mounted) return;
 

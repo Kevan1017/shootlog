@@ -19,7 +19,7 @@ Future<int?> showTimePickerSheet(
   );
 }
 
-/// 时间选择：时 / 分两列平铺滚动，无曲面、无透视、无中间放大。
+/// 时间选择：时 / 分两列无限循环滚轮，无曲面、无放大，可一直滑动。
 /// 返回当天分钟数（0–1439）。
 class TimePickerSheet extends StatefulWidget {
   const TimePickerSheet({
@@ -38,10 +38,13 @@ class TimePickerSheet extends StatefulWidget {
 class _TimePickerSheetState extends State<TimePickerSheet> {
   static const _rowHeight = 42.0;
   static const _columnHeight = 200.0;
-  static const _viewportFraction = 0.2;
 
-  late final PageController _hourController;
-  late final PageController _minuteController;
+  // 大直径 + 弱透视：接近平面滚动，只保留轻微滚轮层次。
+  static const _diameterRatio = 40.0;
+  static const _perspective = 0.001;
+
+  late final FixedExtentScrollController _hourController;
+  late final FixedExtentScrollController _minuteController;
   late int _hour;
   late int _minute;
 
@@ -51,14 +54,8 @@ class _TimePickerSheetState extends State<TimePickerSheet> {
     final initial = widget.initialMinutes.clamp(0, 24 * 60 - 1);
     _hour = initial ~/ 60;
     _minute = initial % 60;
-    _hourController = PageController(
-      viewportFraction: _viewportFraction,
-      initialPage: _hour,
-    );
-    _minuteController = PageController(
-      viewportFraction: _viewportFraction,
-      initialPage: _minute,
-    );
+    _hourController = FixedExtentScrollController(initialItem: _hour);
+    _minuteController = FixedExtentScrollController(initialItem: _minute);
   }
 
   @override
@@ -70,10 +67,10 @@ class _TimePickerSheetState extends State<TimePickerSheet> {
 
   int get _selected => _hour * 60 + _minute;
 
-  void _jump(PageController controller, int page) {
+  void _jump(FixedExtentScrollController controller, int item) {
     if (!controller.hasClients) return;
-    controller.animateToPage(
-      page,
+    controller.animateToItem(
+      item,
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOut,
     );
@@ -118,6 +115,7 @@ class _TimePickerSheetState extends State<TimePickerSheet> {
                   const SizedBox(width: 10),
                   Text(
                     '${twoDigits(_hour)}:${twoDigits(_minute)}',
+                    key: const Key('time_picker_value'),
                     style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w500,
@@ -150,9 +148,27 @@ class _TimePickerSheetState extends State<TimePickerSheet> {
                   ),
                   Row(
                     children: [
-                      Expanded(child: _hourColumn()),
+                      Expanded(
+                        child: _numberColumn(
+                          key: const Key('time_picker_hour_wheel'),
+                          controller: _hourController,
+                          count: 24,
+                          active: _hour,
+                          onChanged: (value) =>
+                              setState(() => _hour = value),
+                        ),
+                      ),
                       const SizedBox(width: 6),
-                      Expanded(child: _minuteColumn()),
+                      Expanded(
+                        child: _numberColumn(
+                          key: const Key('time_picker_minute_wheel'),
+                          controller: _minuteController,
+                          count: 60,
+                          active: _minute,
+                          onChanged: (value) =>
+                              setState(() => _minute = value),
+                        ),
+                      ),
                     ],
                   ),
                 ],
@@ -197,35 +213,32 @@ class _TimePickerSheetState extends State<TimePickerSheet> {
     );
   }
 
-  Widget _hourColumn() {
-    return PageView.builder(
-      scrollDirection: Axis.vertical,
-      controller: _hourController,
-      itemCount: 24,
-      onPageChanged: (index) => setState(() => _hour = index),
-      itemBuilder: (context, index) => _item(
-        label: twoDigits(index),
-        selected: index == _hour,
-        onTap: () {
-          setState(() => _hour = index);
-          _jump(_hourController, index);
-        },
-      ),
-    );
-  }
-
-  Widget _minuteColumn() {
-    return PageView.builder(
-      scrollDirection: Axis.vertical,
-      controller: _minuteController,
-      itemCount: 60,
-      onPageChanged: (index) => setState(() => _minute = index),
-      itemBuilder: (context, index) => _item(
-        label: twoDigits(index),
-        selected: index == _minute,
-        onTap: () {
-          setState(() => _minute = index);
-          _jump(_minuteController, index);
+  Widget _numberColumn({
+    required Key key,
+    required FixedExtentScrollController controller,
+    required int count,
+    required int active,
+    required ValueChanged<int> onChanged,
+  }) {
+    return ListWheelScrollView.useDelegate(
+      key: key,
+      controller: controller,
+      physics: const FixedExtentScrollPhysics(),
+      itemExtent: _rowHeight,
+      diameterRatio: _diameterRatio,
+      perspective: _perspective,
+      squeeze: 1,
+      useMagnifier: false,
+      overAndUnderCenterOpacity: 1,
+      onSelectedItemChanged: (index) => onChanged(index % count),
+      childDelegate: ListWheelChildBuilderDelegate(
+        builder: (context, index) {
+          final value = index % count;
+          return _item(
+            label: twoDigits(value),
+            selected: value == active,
+            onTap: () => _jump(controller, index),
+          );
         },
       ),
     );
