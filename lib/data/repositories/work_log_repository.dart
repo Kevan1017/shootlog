@@ -54,6 +54,7 @@ class WorkLogRepository {
     required int minutes,
     String? note,
     String? attachmentPath,
+    bool dingtalkSubmitted = false,
   }) => _db.into(_db.workLogs).insert(
     WorkLogsCompanion.insert(
       projectId: projectId,
@@ -61,6 +62,7 @@ class WorkLogRepository {
       minutes: minutes,
       note: Value(note),
       attachmentPath: Value(attachmentPath),
+      dingtalkSubmitted: Value(dingtalkSubmitted),
     ),
   );
 
@@ -71,6 +73,7 @@ class WorkLogRepository {
     required List<WorkLogSegmentInput> segments,
     String? note,
     String? attachmentPath,
+    bool dingtalkSubmitted = false,
   }) {
     if (segments.isEmpty) {
       throw ArgumentError.value(segments, 'segments', '至少需要一段加班');
@@ -88,6 +91,7 @@ class WorkLogRepository {
           minutes: total,
           note: Value(note),
           attachmentPath: Value(attachmentPath),
+          dingtalkSubmitted: Value(dingtalkSubmitted),
         ),
       );
       for (var index = 0; index < segments.length; index++) {
@@ -176,6 +180,13 @@ class WorkLogRepository {
               (t) => OrderingTerm.asc(t.id),
             ]))
           .watch();
+
+  Future<bool> setDingtalkSubmitted(int id, bool submitted) async {
+    final updated = await (_db.update(_db.workLogs)
+          ..where((t) => t.id.equals(id)))
+        .write(WorkLogsCompanion(dingtalkSubmitted: Value(submitted)));
+    return updated > 0;
+  }
 
   Future<bool> update(WorkLog workLog) =>
       _db.update(_db.workLogs).replace(workLog);

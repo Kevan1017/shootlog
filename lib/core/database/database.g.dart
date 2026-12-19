@@ -1031,6 +1031,21 @@ class $WorkLogsTable extends WorkLogs with TableInfo<$WorkLogsTable, WorkLog> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _dingtalkSubmittedMeta = const VerificationMeta(
+    'dingtalkSubmitted',
+  );
+  @override
+  late final GeneratedColumn<bool> dingtalkSubmitted = GeneratedColumn<bool>(
+    'dingtalk_submitted',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("dingtalk_submitted" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -1051,6 +1066,7 @@ class $WorkLogsTable extends WorkLogs with TableInfo<$WorkLogsTable, WorkLog> {
     minutes,
     note,
     attachmentPath,
+    dingtalkSubmitted,
     createdAt,
   ];
   @override
@@ -1107,6 +1123,15 @@ class $WorkLogsTable extends WorkLogs with TableInfo<$WorkLogsTable, WorkLog> {
         ),
       );
     }
+    if (data.containsKey('dingtalk_submitted')) {
+      context.handle(
+        _dingtalkSubmittedMeta,
+        dingtalkSubmitted.isAcceptableOrUnknown(
+          data['dingtalk_submitted']!,
+          _dingtalkSubmittedMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -1146,6 +1171,10 @@ class $WorkLogsTable extends WorkLogs with TableInfo<$WorkLogsTable, WorkLog> {
         DriftSqlType.string,
         data['${effectivePrefix}attachment_path'],
       ),
+      dingtalkSubmitted: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}dingtalk_submitted'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -1168,6 +1197,9 @@ class WorkLog extends DataClass implements Insertable<WorkLog> {
   final int minutes;
   final String? note;
   final String? attachmentPath;
+
+  /// 是否已在钉钉提交这条加班。
+  final bool dingtalkSubmitted;
   final DateTime createdAt;
   const WorkLog({
     required this.id,
@@ -1176,6 +1208,7 @@ class WorkLog extends DataClass implements Insertable<WorkLog> {
     required this.minutes,
     this.note,
     this.attachmentPath,
+    required this.dingtalkSubmitted,
     required this.createdAt,
   });
   @override
@@ -1191,6 +1224,7 @@ class WorkLog extends DataClass implements Insertable<WorkLog> {
     if (!nullToAbsent || attachmentPath != null) {
       map['attachment_path'] = Variable<String>(attachmentPath);
     }
+    map['dingtalk_submitted'] = Variable<bool>(dingtalkSubmitted);
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
   }
@@ -1205,6 +1239,7 @@ class WorkLog extends DataClass implements Insertable<WorkLog> {
       attachmentPath: attachmentPath == null && nullToAbsent
           ? const Value.absent()
           : Value(attachmentPath),
+      dingtalkSubmitted: Value(dingtalkSubmitted),
       createdAt: Value(createdAt),
     );
   }
@@ -1221,6 +1256,7 @@ class WorkLog extends DataClass implements Insertable<WorkLog> {
       minutes: serializer.fromJson<int>(json['minutes']),
       note: serializer.fromJson<String?>(json['note']),
       attachmentPath: serializer.fromJson<String?>(json['attachmentPath']),
+      dingtalkSubmitted: serializer.fromJson<bool>(json['dingtalkSubmitted']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -1234,6 +1270,7 @@ class WorkLog extends DataClass implements Insertable<WorkLog> {
       'minutes': serializer.toJson<int>(minutes),
       'note': serializer.toJson<String?>(note),
       'attachmentPath': serializer.toJson<String?>(attachmentPath),
+      'dingtalkSubmitted': serializer.toJson<bool>(dingtalkSubmitted),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -1245,6 +1282,7 @@ class WorkLog extends DataClass implements Insertable<WorkLog> {
     int? minutes,
     Value<String?> note = const Value.absent(),
     Value<String?> attachmentPath = const Value.absent(),
+    bool? dingtalkSubmitted,
     DateTime? createdAt,
   }) => WorkLog(
     id: id ?? this.id,
@@ -1255,6 +1293,7 @@ class WorkLog extends DataClass implements Insertable<WorkLog> {
     attachmentPath: attachmentPath.present
         ? attachmentPath.value
         : this.attachmentPath,
+    dingtalkSubmitted: dingtalkSubmitted ?? this.dingtalkSubmitted,
     createdAt: createdAt ?? this.createdAt,
   );
   WorkLog copyWithCompanion(WorkLogsCompanion data) {
@@ -1267,6 +1306,9 @@ class WorkLog extends DataClass implements Insertable<WorkLog> {
       attachmentPath: data.attachmentPath.present
           ? data.attachmentPath.value
           : this.attachmentPath,
+      dingtalkSubmitted: data.dingtalkSubmitted.present
+          ? data.dingtalkSubmitted.value
+          : this.dingtalkSubmitted,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -1280,6 +1322,7 @@ class WorkLog extends DataClass implements Insertable<WorkLog> {
           ..write('minutes: $minutes, ')
           ..write('note: $note, ')
           ..write('attachmentPath: $attachmentPath, ')
+          ..write('dingtalkSubmitted: $dingtalkSubmitted, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -1293,6 +1336,7 @@ class WorkLog extends DataClass implements Insertable<WorkLog> {
     minutes,
     note,
     attachmentPath,
+    dingtalkSubmitted,
     createdAt,
   );
   @override
@@ -1305,6 +1349,7 @@ class WorkLog extends DataClass implements Insertable<WorkLog> {
           other.minutes == this.minutes &&
           other.note == this.note &&
           other.attachmentPath == this.attachmentPath &&
+          other.dingtalkSubmitted == this.dingtalkSubmitted &&
           other.createdAt == this.createdAt);
 }
 
@@ -1315,6 +1360,7 @@ class WorkLogsCompanion extends UpdateCompanion<WorkLog> {
   final Value<int> minutes;
   final Value<String?> note;
   final Value<String?> attachmentPath;
+  final Value<bool> dingtalkSubmitted;
   final Value<DateTime> createdAt;
   const WorkLogsCompanion({
     this.id = const Value.absent(),
@@ -1323,6 +1369,7 @@ class WorkLogsCompanion extends UpdateCompanion<WorkLog> {
     this.minutes = const Value.absent(),
     this.note = const Value.absent(),
     this.attachmentPath = const Value.absent(),
+    this.dingtalkSubmitted = const Value.absent(),
     this.createdAt = const Value.absent(),
   });
   WorkLogsCompanion.insert({
@@ -1332,6 +1379,7 @@ class WorkLogsCompanion extends UpdateCompanion<WorkLog> {
     required int minutes,
     this.note = const Value.absent(),
     this.attachmentPath = const Value.absent(),
+    this.dingtalkSubmitted = const Value.absent(),
     this.createdAt = const Value.absent(),
   }) : projectId = Value(projectId),
        date = Value(date),
@@ -1343,6 +1391,7 @@ class WorkLogsCompanion extends UpdateCompanion<WorkLog> {
     Expression<int>? minutes,
     Expression<String>? note,
     Expression<String>? attachmentPath,
+    Expression<bool>? dingtalkSubmitted,
     Expression<DateTime>? createdAt,
   }) {
     return RawValuesInsertable({
@@ -1352,6 +1401,7 @@ class WorkLogsCompanion extends UpdateCompanion<WorkLog> {
       if (minutes != null) 'minutes': minutes,
       if (note != null) 'note': note,
       if (attachmentPath != null) 'attachment_path': attachmentPath,
+      if (dingtalkSubmitted != null) 'dingtalk_submitted': dingtalkSubmitted,
       if (createdAt != null) 'created_at': createdAt,
     });
   }
@@ -1363,6 +1413,7 @@ class WorkLogsCompanion extends UpdateCompanion<WorkLog> {
     Value<int>? minutes,
     Value<String?>? note,
     Value<String?>? attachmentPath,
+    Value<bool>? dingtalkSubmitted,
     Value<DateTime>? createdAt,
   }) {
     return WorkLogsCompanion(
@@ -1372,6 +1423,7 @@ class WorkLogsCompanion extends UpdateCompanion<WorkLog> {
       minutes: minutes ?? this.minutes,
       note: note ?? this.note,
       attachmentPath: attachmentPath ?? this.attachmentPath,
+      dingtalkSubmitted: dingtalkSubmitted ?? this.dingtalkSubmitted,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -1397,6 +1449,9 @@ class WorkLogsCompanion extends UpdateCompanion<WorkLog> {
     if (attachmentPath.present) {
       map['attachment_path'] = Variable<String>(attachmentPath.value);
     }
+    if (dingtalkSubmitted.present) {
+      map['dingtalk_submitted'] = Variable<bool>(dingtalkSubmitted.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -1412,6 +1467,7 @@ class WorkLogsCompanion extends UpdateCompanion<WorkLog> {
           ..write('minutes: $minutes, ')
           ..write('note: $note, ')
           ..write('attachmentPath: $attachmentPath, ')
+          ..write('dingtalkSubmitted: $dingtalkSubmitted, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -4293,6 +4349,7 @@ typedef $$WorkLogsTableCreateCompanionBuilder = WorkLogsCompanion Function({
   required int minutes,
   Value<String?> note,
   Value<String?> attachmentPath,
+  Value<bool> dingtalkSubmitted,
   Value<DateTime> createdAt,
 });
 typedef $$WorkLogsTableUpdateCompanionBuilder = WorkLogsCompanion Function({
@@ -4302,6 +4359,7 @@ typedef $$WorkLogsTableUpdateCompanionBuilder = WorkLogsCompanion Function({
   Value<int> minutes,
   Value<String?> note,
   Value<String?> attachmentPath,
+  Value<bool> dingtalkSubmitted,
   Value<DateTime> createdAt,
 });
 
@@ -4378,6 +4436,11 @@ class $$WorkLogsTableFilterComposer
 
   ColumnFilters<String> get attachmentPath => $composableBuilder(
     column: $table.attachmentPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get dingtalkSubmitted => $composableBuilder(
+    column: $table.dingtalkSubmitted,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4469,6 +4532,11 @@ class $$WorkLogsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get dingtalkSubmitted => $composableBuilder(
+    column: $table.dingtalkSubmitted,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -4521,6 +4589,11 @@ class $$WorkLogsTableAnnotationComposer
 
   GeneratedColumn<String> get attachmentPath => $composableBuilder(
     column: $table.attachmentPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get dingtalkSubmitted => $composableBuilder(
+    column: $table.dingtalkSubmitted,
     builder: (column) => column,
   );
 
@@ -4610,6 +4683,7 @@ class $$WorkLogsTableTableManager
                 Value<int> minutes = const Value.absent(),
                 Value<String?> note = const Value.absent(),
                 Value<String?> attachmentPath = const Value.absent(),
+                Value<bool> dingtalkSubmitted = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
               }) => WorkLogsCompanion(
                 id: id,
@@ -4618,6 +4692,7 @@ class $$WorkLogsTableTableManager
                 minutes: minutes,
                 note: note,
                 attachmentPath: attachmentPath,
+                dingtalkSubmitted: dingtalkSubmitted,
                 createdAt: createdAt,
               ),
           createCompanionCallback:
@@ -4628,6 +4703,7 @@ class $$WorkLogsTableTableManager
                 required int minutes,
                 Value<String?> note = const Value.absent(),
                 Value<String?> attachmentPath = const Value.absent(),
+                Value<bool> dingtalkSubmitted = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
               }) => WorkLogsCompanion.insert(
                 id: id,
@@ -4636,6 +4712,7 @@ class $$WorkLogsTableTableManager
                 minutes: minutes,
                 note: note,
                 attachmentPath: attachmentPath,
+                dingtalkSubmitted: dingtalkSubmitted,
                 createdAt: createdAt,
               ),
           withReferenceMapper: (p0) => p0

@@ -59,7 +59,7 @@ class _IncomeRecordFormSheetState extends ConsumerState<IncomeRecordFormSheet> {
     title: '选择日期',
     initial: initial,
     firstDate: DateTime(2020),
-    lastDate: DateTime.now().add(const Duration(days: 365)),
+    lastDate: DateTime(2100, 12, 31),
   );
 
   Future<void> _save() async {

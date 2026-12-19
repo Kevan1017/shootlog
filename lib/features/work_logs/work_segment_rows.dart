@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/format.dart';
 import 'cross_night.dart';
+import 'work_log_status_pill.dart';
 
 /// 当天工时区：合计标题与逐段一行清单。
 class WorkSegmentSection extends StatelessWidget {
@@ -17,14 +18,25 @@ class WorkSegmentSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          '加班：共 ${formatHours(breakdown.totalMinutes)}',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: scheme.onSurfaceVariant,
-            fontFeatures: tabular,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '加班：共 ${formatHours(breakdown.totalMinutes)}',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: scheme.onSurfaceVariant,
+                  fontFeatures: tabular,
+                ),
+              ),
+            ),
+            if (breakdown.hasLogs)
+              WorkLogStatusPill(
+                key: const Key('work_segment_status'),
+                submitted: breakdown.allSubmitted,
+              ),
+          ],
         ),
         if (breakdown.rows.isNotEmpty) ...[
           const SizedBox(height: 6),

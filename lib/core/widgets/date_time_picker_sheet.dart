@@ -17,7 +17,7 @@ Future<DateTime?> showDateTimePickerSheet(
   );
 }
 
-/// 提醒时间选择：日期 / 时 / 分 三列平铺滚动，无透视、无放大。
+/// 提醒时间选择：日期 / 时 / 分三列滚轮，与时间选择器一致的手感。
 class DateTimePickerSheet extends StatefulWidget {
   const DateTimePickerSheet({super.key, required this.initial});
 
@@ -30,23 +30,26 @@ class DateTimePickerSheet extends StatefulWidget {
 class _DateTimePickerSheetState extends State<DateTimePickerSheet> {
   static const _rowHeight = 40.0;
   static const _columnHeight = 200.0;
-  static const _viewportFraction = 0.2;
+
+  // 与时间滚轮保持一致：大直径 + 弱透视，接近平面滚动。
+  static const _diameterRatio = 40.0;
+  static const _perspective = 0.001;
 
   late final DateTime _dayStart;
   late final int _dayCount;
   late int _dayIndex;
   late int _hour;
   late int _minute;
-  late final PageController _dayController;
-  late final PageController _hourController;
-  late final PageController _minuteController;
+  late final FixedExtentScrollController _dayController;
+  late final FixedExtentScrollController _hourController;
+  late final FixedExtentScrollController _minuteController;
 
   @override
   void initState() {
     super.initState();
     final today = dayOf(DateTime.now());
     final initialDay = dayOf(widget.initial);
-    final windowEnd = today.add(const Duration(days: 366 * 5));
+    final windowEnd = DateTime(2100, 12, 31);
     final end = initialDay.isAfter(windowEnd)
         ? initialDay.add(const Duration(days: 30))
         : windowEnd;
@@ -57,18 +60,9 @@ class _DateTimePickerSheetState extends State<DateTimePickerSheet> {
         : initialDay.difference(today).inDays;
     _hour = widget.initial.hour;
     _minute = widget.initial.minute;
-    _dayController = PageController(
-      viewportFraction: _viewportFraction,
-      initialPage: _dayIndex,
-    );
-    _hourController = PageController(
-      viewportFraction: _viewportFraction,
-      initialPage: _hour,
-    );
-    _minuteController = PageController(
-      viewportFraction: _viewportFraction,
-      initialPage: _minute,
-    );
+    _dayController = FixedExtentScrollController(initialItem: _dayIndex);
+    _hourController = FixedExtentScrollController(initialItem: _hour);
+    _minuteController = FixedExtentScrollController(initialItem: _minute);
   }
 
   @override
@@ -85,10 +79,10 @@ class _DateTimePickerSheetState extends State<DateTimePickerSheet> {
     _dayStart.day + _dayIndex,
   );
 
-  void _jump(PageController controller, int page) {
+  void _jump(FixedExtentScrollController controller, int item) {
     if (!controller.hasClients) return;
-    controller.animateToPage(
-      page,
+    controller.animateToItem(
+      item,
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOut,
     );
@@ -145,25 +139,24 @@ class _DateTimePickerSheetState extends State<DateTimePickerSheet> {
                       Expanded(
                         flex: 2,
                         child: _numberColumn(
+                          key: const Key('date_time_picker_hour_wheel'),
                           controller: _hourController,
                           count: 24,
                           active: _hour,
-                          onChanged: (value) => setState(() => _hour = value),
-                          onTap: (value) =>
-                              _jump(_hourController, value),
+                          onChanged: (value) =>
+                              setState(() => _hour = value),
                         ),
                       ),
                       const SizedBox(width: 6),
                       Expanded(
                         flex: 2,
                         child: _numberColumn(
+                          key: const Key('date_time_picker_minute_wheel'),
                           controller: _minuteController,
                           count: 60,
                           active: _minute,
                           onChanged: (value) =>
                               setState(() => _minute = value),
-                          onTap: (value) =>
-                              _jump(_minuteController, value),
                         ),
                       ),
                     ],
@@ -219,43 +212,66 @@ class _DateTimePickerSheetState extends State<DateTimePickerSheet> {
   }
 
   Widget _dayColumn() {
-    return PageView.builder(
-      scrollDirection: Axis.vertical,
+    return ListWheelScrollView.useDelegate(
+      key: const Key('date_time_picker_day_wheel'),
       controller: _dayController,
-      itemCount: _dayCount,
-      onPageChanged: (index) => setState(() => _dayIndex = index),
-      itemBuilder: (context, index) {
-        final date = DateTime(
-          _dayStart.year,
-          _dayStart.month,
-          _dayStart.day + index,
-        );
-        return _item(
-          label:
-              '${date.year}年${date.month}月${date.day}日 ${weekdayLabel(date)}',
-          selected: index == _dayIndex,
-          onTap: () => _jump(_dayController, index),
-        );
+      physics: const FixedExtentScrollPhysics(),
+      itemExtent: _rowHeight,
+      diameterRatio: _diameterRatio,
+      perspective: _perspective,
+      squeeze: 1,
+      useMagnifier: false,
+      overAndUnderCenterOpacity: 1,
+      onSelectedItemChanged: (index) {
+        if (index < 0 || index >= _dayCount) return;
+        setState(() => _dayIndex = index);
       },
+      childDelegate: ListWheelChildBuilderDelegate(
+        childCount: _dayCount,
+        builder: (context, index) {
+          final date = DateTime(
+            _dayStart.year,
+            _dayStart.month,
+            _dayStart.day + index,
+          );
+          return _item(
+            label:
+                '${date.year}年${date.month}月${date.day}日 ${weekdayLabel(date)}',
+            selected: index == _dayIndex,
+            onTap: () => _jump(_dayController, index),
+          );
+        },
+      ),
     );
   }
 
   Widget _numberColumn({
-    required PageController controller,
+    required Key key,
+    required FixedExtentScrollController controller,
     required int count,
     required int active,
     required ValueChanged<int> onChanged,
-    required ValueChanged<int> onTap,
   }) {
-    return PageView.builder(
-      scrollDirection: Axis.vertical,
+    return ListWheelScrollView.useDelegate(
+      key: key,
       controller: controller,
-      itemCount: count,
-      onPageChanged: onChanged,
-      itemBuilder: (context, index) => _item(
-        label: twoDigits(index),
-        selected: index == active,
-        onTap: () => onTap(index),
+      physics: const FixedExtentScrollPhysics(),
+      itemExtent: _rowHeight,
+      diameterRatio: _diameterRatio,
+      perspective: _perspective,
+      squeeze: 1,
+      useMagnifier: false,
+      overAndUnderCenterOpacity: 1,
+      onSelectedItemChanged: (index) => onChanged(index % count),
+      childDelegate: ListWheelChildBuilderDelegate(
+        builder: (context, index) {
+          final value = index % count;
+          return _item(
+            label: twoDigits(value),
+            selected: value == active,
+            onTap: () => _jump(controller, index),
+          );
+        },
       ),
     );
   }

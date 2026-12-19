@@ -21,6 +21,7 @@ import '../spaces/space_providers.dart';
 import '../work_logs/cross_night.dart';
 import '../work_logs/work_log_form_sheet.dart';
 import '../work_logs/work_log_providers.dart';
+import '../work_logs/work_log_status_pill.dart';
 import '../work_logs/work_log_summary.dart';
 import '../work_logs/work_segment_rows.dart';
 import 'project_form_page.dart';
@@ -392,8 +393,21 @@ class _LogRow extends ConsumerWidget {
         segments: inputs,
         note: log.note,
         attachmentPath: log.attachmentPath,
+        dingtalkSubmitted: log.dingtalkSubmitted,
       ),
     );
+  }
+
+  Future<void> _toggleDingtalkSubmitted(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final updated = await ref
+        .read(workLogRepositoryProvider)
+        .setDingtalkSubmitted(log.id, !log.dingtalkSubmitted);
+    if (!updated && context.mounted) {
+      showAppToast(context, '状态更新失败，请稍后重试', tone: AppToastTone.error);
+    }
   }
 
   @override
@@ -451,7 +465,13 @@ class _LogRow extends ConsumerWidget {
                             color: scheme.onSurfaceVariant,
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
+                        WorkLogStatusPill(
+                          key: ValueKey('toggle_dingtalk_${log.id}'),
+                          submitted: log.dingtalkSubmitted,
+                          onTap: () => _toggleDingtalkSubmitted(context, ref),
+                        ),
+                        const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             '加班：共 ${formatHours(breakdown.totalMinutes)}',

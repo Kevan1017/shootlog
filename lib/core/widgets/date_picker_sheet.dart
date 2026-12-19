@@ -25,7 +25,7 @@ Future<DateTime?> showDatePickerSheet(
   );
 }
 
-/// 日期选择：年 / 月 / 日 三列平铺滚动，无曲面、无透视、无中间放大。
+/// 日期选择：年 / 月 / 日三列滚轮，与时间选择器一致的手感。
 class DatePickerSheet extends StatefulWidget {
   const DatePickerSheet({
     super.key,
@@ -49,13 +49,16 @@ class DatePickerSheet extends StatefulWidget {
 class _DatePickerSheetState extends State<DatePickerSheet> {
   static const _rowHeight = 42.0;
   static const _columnHeight = 200.0;
-  static const _viewportFraction = 0.2;
+
+  // 与时间滚轮保持一致：大直径 + 弱透视，接近平面滚动。
+  static const _diameterRatio = 40.0;
+  static const _perspective = 0.001;
 
   late final DateTime _firstDate;
   late final DateTime _lastDate;
-  late final PageController _yearController;
-  late final PageController _monthController;
-  late final PageController _dayController;
+  late final FixedExtentScrollController _yearController;
+  late final FixedExtentScrollController _monthController;
+  late final FixedExtentScrollController _dayController;
   late int _year;
   late int _month;
   late int _day;
@@ -71,18 +74,11 @@ class _DatePickerSheetState extends State<DatePickerSheet> {
     _year = selected.year;
     _month = selected.month;
     _day = selected.day;
-    _yearController = PageController(
-      viewportFraction: _viewportFraction,
-      initialPage: _year - _firstDate.year,
+    _yearController = FixedExtentScrollController(
+      initialItem: _year - _firstDate.year,
     );
-    _monthController = PageController(
-      viewportFraction: _viewportFraction,
-      initialPage: _month - 1,
-    );
-    _dayController = PageController(
-      viewportFraction: _viewportFraction,
-      initialPage: _day - 1,
-    );
+    _monthController = FixedExtentScrollController(initialItem: _month - 1);
+    _dayController = FixedExtentScrollController(initialItem: _day - 1);
   }
 
   @override
@@ -97,6 +93,8 @@ class _DatePickerSheetState extends State<DatePickerSheet> {
 
   int get _dayCount => DateTime(_year, _month + 1, 0).day;
 
+  int get _yearCount => _lastDate.year - _firstDate.year + 1;
+
   bool get _isValid =>
       !_selected.isBefore(_firstDate) && !_selected.isAfter(_lastDate);
 
@@ -105,10 +103,10 @@ class _DatePickerSheetState extends State<DatePickerSheet> {
     return !today.isBefore(_firstDate) && !today.isAfter(_lastDate);
   }
 
-  void _jump(PageController controller, int page) {
+  void _jump(FixedExtentScrollController controller, int item) {
     if (!controller.hasClients) return;
-    controller.animateToPage(
-      page,
+    controller.animateToItem(
+      item,
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOut,
     );
@@ -118,13 +116,14 @@ class _DatePickerSheetState extends State<DatePickerSheet> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_dayController.hasClients) return;
       final page = _day - 1;
-      if ((_dayController.page ?? page).round() != page) {
-        _dayController.jumpToPage(page);
+      if (_dayController.selectedItem != page) {
+        _dayController.jumpToItem(page);
       }
     });
   }
 
   void _changeYear(int index) {
+    if (index < 0 || index >= _yearCount) return;
     setState(() {
       _year = _firstDate.year + index;
       _day = _day.clamp(1, _dayCount);
@@ -133,6 +132,7 @@ class _DatePickerSheetState extends State<DatePickerSheet> {
   }
 
   void _changeMonth(int index) {
+    if (index < 0 || index >= 12) return;
     setState(() {
       _month = index + 1;
       _day = _day.clamp(1, _dayCount);
@@ -309,46 +309,73 @@ class _DatePickerSheetState extends State<DatePickerSheet> {
   }
 
   Widget _yearColumn() {
-    return PageView.builder(
-      scrollDirection: Axis.vertical,
+    return ListWheelScrollView.useDelegate(
+      key: const Key('date_picker_year_wheel'),
       controller: _yearController,
-      itemCount: _lastDate.year - _firstDate.year + 1,
-      onPageChanged: _changeYear,
-      itemBuilder: (context, index) => _item(
-        label: '${_firstDate.year + index}',
-        selected: _firstDate.year + index == _year,
-        onTap: () => _jump(_yearController, index),
+      physics: const FixedExtentScrollPhysics(),
+      itemExtent: _rowHeight,
+      diameterRatio: _diameterRatio,
+      perspective: _perspective,
+      squeeze: 1,
+      useMagnifier: false,
+      overAndUnderCenterOpacity: 1,
+      onSelectedItemChanged: _changeYear,
+      childDelegate: ListWheelChildBuilderDelegate(
+        childCount: _yearCount,
+        builder: (context, index) => _item(
+          label: '${_firstDate.year + index}',
+          selected: _firstDate.year + index == _year,
+          onTap: () => _jump(_yearController, index),
+        ),
       ),
     );
   }
 
   Widget _monthColumn() {
-    return PageView.builder(
-      scrollDirection: Axis.vertical,
+    return ListWheelScrollView.useDelegate(
+      key: const Key('date_picker_month_wheel'),
       controller: _monthController,
-      itemCount: 12,
-      onPageChanged: _changeMonth,
-      itemBuilder: (context, index) => _item(
-        label: twoDigits(index + 1),
-        selected: index + 1 == _month,
-        onTap: () => _jump(_monthController, index),
+      physics: const FixedExtentScrollPhysics(),
+      itemExtent: _rowHeight,
+      diameterRatio: _diameterRatio,
+      perspective: _perspective,
+      squeeze: 1,
+      useMagnifier: false,
+      overAndUnderCenterOpacity: 1,
+      onSelectedItemChanged: _changeMonth,
+      childDelegate: ListWheelChildBuilderDelegate(
+        childCount: 12,
+        builder: (context, index) => _item(
+          label: twoDigits(index + 1),
+          selected: index + 1 == _month,
+          onTap: () => _jump(_monthController, index),
+        ),
       ),
     );
   }
 
   Widget _dayColumn() {
-    return PageView.builder(
-      scrollDirection: Axis.vertical,
+    return ListWheelScrollView.useDelegate(
+      key: const Key('date_picker_day_wheel'),
       controller: _dayController,
-      itemCount: _dayCount,
-      onPageChanged: (index) => setState(() => _day = index + 1),
-      itemBuilder: (context, index) => _item(
-        label: twoDigits(index + 1),
-        selected: index + 1 == _day,
-        onTap: () {
-          setState(() => _day = index + 1);
-          _jump(_dayController, index);
-        },
+      physics: const FixedExtentScrollPhysics(),
+      itemExtent: _rowHeight,
+      diameterRatio: _diameterRatio,
+      perspective: _perspective,
+      squeeze: 1,
+      useMagnifier: false,
+      overAndUnderCenterOpacity: 1,
+      onSelectedItemChanged: (index) {
+        if (index < 0 || index >= _dayCount) return;
+        setState(() => _day = index + 1);
+      },
+      childDelegate: ListWheelChildBuilderDelegate(
+        childCount: _dayCount,
+        builder: (context, index) => _item(
+          label: twoDigits(index + 1),
+          selected: index + 1 == _day,
+          onTap: () => _jump(_dayController, index),
+        ),
       ),
     );
   }

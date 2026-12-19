@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
+import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -84,14 +85,21 @@ class RestoreService {
     if (version is! int) {
       throw const RestoreException('备份内容不完整，无法恢复');
     }
-    if (version != _db.schemaVersion) {
+    final current = _db.schemaVersion;
+    final canMigrate =
+        version >= AppDatabase.firstMigratableSchemaVersion &&
+        version < current;
+    if (version != current && !canMigrate) {
       throw RestoreException(
-        '备份版本（$version）与当前 App（${_db.schemaVersion}）不一致，暂不支持恢复',
+        '备份版本（$version）与当前 App（$current）不一致，暂不支持恢复',
       );
     }
 
-    final dbBytes = dbEntry.content;
-    await _validateSqlite(dbBytes);
+    var dbBytes = dbEntry.content;
+    await _validateSqlite(dbBytes, expectedVersion: version);
+    if (version != current) {
+      dbBytes = await _migrateToCurrent(dbBytes);
+    }
 
     return RestorePreview(
       dbBytes: dbBytes,
@@ -99,7 +107,38 @@ class RestoreService {
     );
   }
 
-  Future<void> _validateSqlite(Uint8List bytes) async {
+  Future<Uint8List> _migrateToCurrent(Uint8List bytes) async {
+    final tmp = File(
+      p.join(
+        Directory.systemTemp.path,
+        'shootlog_restore_migrate_${DateTime.now().microsecondsSinceEpoch}.sqlite',
+      ),
+    );
+    try {
+      await tmp.writeAsBytes(bytes, flush: true);
+      final db = AppDatabase(NativeDatabase(tmp));
+      try {
+        // 共用本地库同一份 onUpgrade 顺序迁移，避免两处 SQL 漂移。
+        await db.customSelect('SELECT 1').get();
+        await db.customStatement('PRAGMA wal_checkpoint(TRUNCATE)');
+      } finally {
+        await db.close();
+      }
+      return await tmp.readAsBytes();
+    } catch (_) {
+      throw const RestoreException('备份里的数据库已损坏，无法恢复');
+    } finally {
+      for (final suffix in ['', '-wal', '-shm']) {
+        final file = File('${tmp.path}$suffix');
+        if (await file.exists()) await file.delete();
+      }
+    }
+  }
+
+  Future<void> _validateSqlite(
+    Uint8List bytes, {
+    required int expectedVersion,
+  }) async {
     if (bytes.length < 100 ||
         String.fromCharCodes(bytes.sublist(0, 16)) != 'SQLite format 3\u0000') {
       throw const RestoreException('备份里的数据库已损坏，无法恢复');
@@ -116,7 +155,7 @@ class RestoreService {
     final raw = sqlite3.open(tmp.path);
     try {
       final version = raw.select('PRAGMA user_version').first.values.first;
-      if (version != _db.schemaVersion) {
+      if (version != expectedVersion) {
         throw const RestoreException('备份里的数据库版本与当前 App 不一致，无法恢复');
       }
       final check = raw.select('PRAGMA quick_check').first.values.first;

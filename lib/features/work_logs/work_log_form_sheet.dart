@@ -120,7 +120,7 @@ class _WorkLogFormSheetState extends ConsumerState<WorkLogFormSheet> {
       title: '选择日期',
       initial: _date,
       firstDate: DateTime(2020),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
+      lastDate: DateTime(2100, 12, 31),
     );
     if (picked != null) {
       setState(() => _date = dayOf(picked));

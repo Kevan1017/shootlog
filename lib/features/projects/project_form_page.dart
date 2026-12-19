@@ -85,7 +85,7 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
     title: title,
     initial: initial,
     firstDate: firstDate ?? DateTime(2020),
-    lastDate: DateTime.now().add(const Duration(days: 365 * 5)),
+    lastDate: DateTime(2100, 12, 31),
     invalidHint: invalidHint,
   );
 

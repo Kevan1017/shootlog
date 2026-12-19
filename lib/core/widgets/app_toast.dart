@@ -8,7 +8,7 @@ enum AppToastTone { info, success, error }
 
 OverlayEntry? _currentToast;
 
-/// 全 App 统一的底部通知坞：普通提示只显示图标和文案，操作提示按需带按钮与倒计时线。
+/// 全 App 统一的底部通知坞：普通提示只显示图标和文案，操作提示按需带按钮。
 void showAppToast(
   BuildContext context,
   String message, {
@@ -62,13 +62,11 @@ class _AppToast extends StatefulWidget {
   State<_AppToast> createState() => _AppToastState();
 }
 
-class _AppToastState extends State<_AppToast>
-    with SingleTickerProviderStateMixin {
+class _AppToastState extends State<_AppToast> {
   bool _visible = false;
   bool _hidden = false;
   bool _notified = false;
   Timer? _hold;
-  AnimationController? _countdown;
 
   bool get _hasAction => widget.actionLabel != null;
 
@@ -86,25 +84,13 @@ class _AppToastState extends State<_AppToast>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       setState(() => _visible = true);
-      if (_hasAction) {
-        final countdown = AnimationController(
-          vsync: this,
-          duration: _effectiveDuration,
-        )..addStatusListener((status) {
-            if (status == AnimationStatus.completed) _hide();
-          });
-        _countdown = countdown;
-        countdown.forward();
-      } else {
-        _hold = Timer(_effectiveDuration, _hide);
-      }
+      _hold = Timer(_effectiveDuration, _hide);
     });
   }
 
   @override
   void dispose() {
     _hold?.cancel();
-    _countdown?.dispose();
     super.dispose();
   }
 
@@ -112,7 +98,6 @@ class _AppToastState extends State<_AppToast>
     if (_hidden) return;
     _hidden = true;
     _hold?.cancel();
-    _countdown?.stop();
     if (mounted) setState(() => _visible = false);
   }
 
@@ -149,7 +134,6 @@ class _AppToastState extends State<_AppToast>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final countdown = _countdown;
 
     return Positioned(
       left: 12,
@@ -199,87 +183,66 @@ class _AppToastState extends State<_AppToast>
                             ),
                           ],
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 26,
-                              height: 26,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: scheme.outlineVariant,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                _icon(),
-                                size: 15,
-                                color: _iconColor(scheme),
-                              ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 26,
+                          height: 26,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: scheme.outlineVariant,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            _icon(),
+                            size: 15,
+                            color: _iconColor(scheme),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            widget.message,
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.35,
+                              color: scheme.onSurface,
+                              // Overlay 不在 Material 树内，不显式关闭会继承黄线兜底样式。
+                              decoration: TextDecoration.none,
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                widget.message,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  height: 1.35,
-                                  color: scheme.onSurface,
+                          ),
+                        ),
+                        if (_hasAction) ...[
+                          const SizedBox(width: 8),
+                          Material(
+                            color: scheme.secondaryContainer,
+                            borderRadius: BorderRadius.circular(10),
+                            child: InkWell(
+                              key: const Key('app_toast_action'),
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: _handleAction,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 7,
                                 ),
-                              ),
-                            ),
-                            if (_hasAction) ...[
-                              const SizedBox(width: 8),
-                              Material(
-                                color: scheme.secondaryContainer,
-                                borderRadius: BorderRadius.circular(10),
-                                child: InkWell(
-                                  key: const Key('app_toast_action'),
-                                  borderRadius: BorderRadius.circular(10),
-                                  onTap: _handleAction,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 7,
-                                    ),
-                                    child: Text(
-                                      widget.actionLabel!,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w500,
-                                        color: scheme.secondary,
-                                      ),
-                                    ),
+                                child: Text(
+                                  widget.actionLabel!,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: scheme.secondary,
+                                    decoration: TextDecoration.none,
                                   ),
                                 ),
                               ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      if (_hasAction)
-                        SizedBox(
-                          key: const Key('app_toast_countdown'),
-                          width: double.infinity,
-                          height: 2,
-                          child: countdown == null
-                              ? ColoredBox(color: scheme.secondary)
-                              : AnimatedBuilder(
-                                  animation: countdown,
-                                  builder: (context, _) => Transform.scale(
-                                    scaleX: 1 - countdown.value,
-                                    alignment: Alignment.centerLeft,
-                                    child: ColoredBox(
-                                      color: scheme.secondary,
-                                      child: const SizedBox.expand(),
-                                    ),
-                                  ),
-                                ),
-                        ),
-                    ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               ),

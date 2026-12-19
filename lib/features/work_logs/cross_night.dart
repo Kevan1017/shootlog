@@ -62,15 +62,22 @@ class DayWorkBreakdown {
     required this.segmentCount,
     required this.totalMinutes,
     required this.crossNightMinutes,
+    this.logCount = 0,
+    this.unsubmittedCount = 0,
   });
 
   final List<DayWorkRow> rows;
   final int segmentCount;
   final int totalMinutes;
   final int crossNightMinutes;
+  final int logCount;
+  final int unsubmittedCount;
 
   bool get hasWork => totalMinutes > 0 || rows.isNotEmpty;
   bool get hasCrossNight => crossNightMinutes > 0;
+  bool get hasLogs => logCount > 0;
+  bool get hasUnsubmitted => unsubmittedCount > 0;
+  bool get allSubmitted => logCount > 0 && unsubmittedCount == 0;
 }
 
 DayWorkBreakdown dayWorkBreakdown(
@@ -81,8 +88,12 @@ DayWorkBreakdown dayWorkBreakdown(
   var segmentCount = 0;
   var totalMinutes = 0;
   var crossNightMinutes = 0;
+  var logCount = 0;
+  var unsubmittedCount = 0;
 
   for (final log in logs) {
+    logCount += 1;
+    if (!log.dingtalkSubmitted) unsubmittedCount += 1;
     totalMinutes += log.minutes;
     final logDate = dayOf(log.date);
     final segments = segmentsByLog[log.id] ?? const <WorkLogSegment>[];
@@ -137,6 +148,8 @@ DayWorkBreakdown dayWorkBreakdown(
     segmentCount: segmentCount,
     totalMinutes: totalMinutes,
     crossNightMinutes: crossNightMinutes,
+    logCount: logCount,
+    unsubmittedCount: unsubmittedCount,
   );
 }
 

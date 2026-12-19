@@ -47,6 +47,10 @@ class WorkLogs extends Table {
   IntColumn get minutes => integer()();
   TextColumn get note => text().nullable()();
   TextColumn get attachmentPath => text().nullable()();
+
+  /// 是否已在钉钉提交这条加班。
+  BoolColumn get dingtalkSubmitted =>
+      boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }
 
@@ -119,8 +123,11 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
     : super(executor ?? driftDatabase(name: 'shootlog'));
 
+  /// 从该版本起，后续已发布版本升级必须提供按顺序的增量迁移。
+  static const int firstMigratableSchemaVersion = 13;
+
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -129,7 +136,15 @@ class AppDatabase extends _$AppDatabase {
       await _seedDefaults();
     },
     onUpgrade: (m, from, to) async {
-      // 开发期约定：禁止增量迁移，版本不一致时整库重建。
+      var version = from;
+      // 已发布版本之间的结构变化按版本顺序补迁移，保留正式版用户数据。
+      if (version == 13) {
+        await m.addColumn(workLogs, workLogs.dingtalkSubmitted);
+        version = 14;
+      }
+      if (version == to) return;
+
+      // 未覆盖的版本差异（开发中的库、降级等）仍整库重建。
       for (final table in [
         'todos',
         'daily_reports',
