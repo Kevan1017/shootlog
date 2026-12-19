@@ -11,8 +11,10 @@ import '../../core/widgets/option_row.dart';
 import '../../core/widgets/time_picker_sheet.dart';
 import '../../data/repositories/repository_providers.dart';
 import '../../data/repositories/work_log_repository.dart';
+import 'cross_night.dart';
 
-/// 跨夜时结束早于开始，按次日计算；结果按 0.5 小时步长向下取整。
+/// 跨夜时结束早于开始，按次日计算；结束为 00:00 视为当天 24:00。
+/// 结果按 0.5 小时步长向下取整。
 int? segmentAutoMinutes(int? start, int? end) {
   if (start == null || end == null || start == end) return null;
   final raw = end > start ? end - start : end + 24 * 60 - start;
@@ -24,6 +26,9 @@ int _nowRoundedMinutes() {
   final now = DateTime.now();
   return (now.hour * 60 + now.minute) ~/ 5 * 5;
 }
+
+Color _softSurface(ColorScheme scheme) =>
+    Color.alphaBlend(scheme.onSurface.withValues(alpha: 0.03), scheme.surface);
 
 class WorkLogFormSheet extends ConsumerStatefulWidget {
   const WorkLogFormSheet({super.key, required this.projectId, this.log});
@@ -41,6 +46,8 @@ class _SegmentDraft {
   int? autoMinutes;
   bool edited = false;
   final TextEditingController controller = TextEditingController();
+
+  bool get crossesMidnight => isCrossNightClock(start, end);
 
   void dispose() => controller.dispose();
 }
@@ -241,66 +248,76 @@ class _WorkLogFormSheetState extends ConsumerState<WorkLogFormSheet> {
           const SizedBox(height: 40),
         ] else ...[
           OptionRow(
-          key: const Key('worklog_date'),
-          label: '日期',
-          value: formatDate(_date),
-          onTap: _saving ? null : _pickDate,
-          trailingIcon: Icons.calendar_today_outlined,
-        ),
-        const SizedBox(height: 14),
-        for (var index = 0; index < _segments.length; index++) ...[
-          _segmentCard(context, index),
+            key: const Key('worklog_date'),
+            label: '日期',
+            value: '${formatDate(_date)} ${weekdayLabel(_date)}',
+            onTap: _saving ? null : _pickDate,
+            trailingIcon: Icons.calendar_today_outlined,
+          ),
+          const SizedBox(height: 12),
+          for (var index = 0; index < _segments.length; index++) ...[
+            _segmentCard(context, index),
+            const SizedBox(height: 10),
+          ],
+          OutlinedButton.icon(
+            key: const Key('worklog_add_segment'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(42),
+              foregroundColor: scheme.onSurface,
+              side: BorderSide(color: scheme.outline),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.field),
+              ),
+              textStyle: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+            onPressed: _saving || _segments.length >= _maxSegments
+                ? null
+                : _addSegment,
+            icon: const Icon(Icons.add, size: 18),
+            label: Text(
+              _segments.length >= _maxSegments ? '最多 $_maxSegments 段' : '添加时间段',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('worklog_note'),
+            controller: _noteController,
+            enabled: !_saving,
+            maxLines: 2,
+            decoration: const InputDecoration(labelText: '备注（选填）'),
+          ),
           const SizedBox(height: 10),
-        ],
-        OutlinedButton.icon(
-          key: const Key('worklog_add_segment'),
-          onPressed: _saving || _segments.length >= _maxSegments
-              ? null
-              : _addSegment,
-          icon: const Icon(Icons.add, size: 18),
-          label: Text(
-            _segments.length >= _maxSegments
-                ? '最多 $_maxSegments 段'
-                : '添加时间段',
-          ),
-        ),
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          decoration: BoxDecoration(
-            color: scheme.secondaryContainer.withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(AppRadius.field),
-          ),
-          child: Row(
-            children: [
-              Text(
-                '合计加班',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: scheme.onSurfaceVariant,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            decoration: BoxDecoration(
+              color: _softSurface(scheme),
+              borderRadius: BorderRadius.circular(AppRadius.field),
+            ),
+            child: Row(
+              children: [
+                Text(
+                  '合计加班',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
-              const Spacer(),
-              Text(
-                formatHours(_totalMinutes),
-                key: const Key('worklog_total'),
-                style: const TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.3,
+                const Spacer(),
+                Text(
+                  formatHours(_totalMinutes),
+                  key: const Key('worklog_total'),
+                  style: const TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.3,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          key: const Key('worklog_note'),
-          controller: _noteController,
-          enabled: !_saving,
-          maxLines: 2,
-          decoration: const InputDecoration(labelText: '备注（选填）'),
-        ),
         ],
       ],
     );
@@ -309,16 +326,24 @@ class _WorkLogFormSheetState extends ConsumerState<WorkLogFormSheet> {
   Widget _segmentCard(BuildContext context, int index) {
     final scheme = Theme.of(context).colorScheme;
     final segment = _segments[index];
+    final crosses = segment.crossesMidnight;
+    final nextDate = DateTime(_date.year, _date.month, _date.day + 1);
+    final showAuto = !segment.edited && segment.autoMinutes != null;
+    final soft = _softSurface(scheme);
 
-    String timeLabel(int? minutes) => minutes == null
-        ? '未设置'
-        : formatTime(DateTime(2000, 1, 1, minutes ~/ 60, minutes % 60));
+    String timeLabel(int? minutes) {
+      if (minutes == null) return '未设置';
+      if (minutes == 0 && segment.start != null && segment.start! > 0) {
+        return '24:00';
+      }
+      return formatClock(minutes);
+    }
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+      padding: const EdgeInsets.fromLTRB(11, 10, 11, 11),
       decoration: BoxDecoration(
         color: scheme.surface,
-        borderRadius: BorderRadius.circular(AppRadius.field),
+        borderRadius: BorderRadius.circular(AppRadius.card),
         border: Border.all(color: scheme.outline),
       ),
       child: Column(
@@ -335,16 +360,25 @@ class _WorkLogFormSheetState extends ConsumerState<WorkLogFormSheet> {
                 ),
               ),
               const Spacer(),
-              if (segment.autoMinutes != null)
-                Text(
-                  '自动 ${formatHours(segment.autoMinutes!)}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: scheme.onSurfaceVariant,
+              if (crosses) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      '跨至 ${nextDate.month}/${nextDate.day}',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
                   ),
                 ),
+              ],
               if (_segments.length > 1) ...[
-                const SizedBox(width: 8),
+                const SizedBox(width: 4),
                 Tooltip(
                   message: '删除这段',
                   child: InkWell(
@@ -352,11 +386,11 @@ class _WorkLogFormSheetState extends ConsumerState<WorkLogFormSheet> {
                     onTap: _saving ? null : () => _removeSegment(segment),
                     customBorder: const CircleBorder(),
                     child: SizedBox(
-                      width: 20,
-                      height: 20,
+                      width: 24,
+                      height: 24,
                       child: Icon(
                         Icons.close,
-                        size: 15,
+                        size: 16,
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
@@ -365,7 +399,7 @@ class _WorkLogFormSheetState extends ConsumerState<WorkLogFormSheet> {
               ],
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           Row(
             children: [
               _timeField(
@@ -374,12 +408,10 @@ class _WorkLogFormSheetState extends ConsumerState<WorkLogFormSheet> {
                 label: '开始',
                 value: timeLabel(segment.start),
                 placeholder: segment.start == null,
-                onTap: _saving
-                    ? null
-                    : () => _pickTime(segment, start: true),
+                onTap: _saving ? null : () => _pickTime(segment, start: true),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 5),
                 child: Text(
                   '–',
                   style: TextStyle(
@@ -392,15 +424,51 @@ class _WorkLogFormSheetState extends ConsumerState<WorkLogFormSheet> {
                 context,
                 fieldKey: Key('worklog_segment_end_$index'),
                 label: '结束',
-                value: timeLabel(segment.end),
+                value: crosses
+                    ? '次日 ${timeLabel(segment.end)}'
+                    : timeLabel(segment.end),
                 placeholder: segment.end == null,
-                onTap: _saving
-                    ? null
-                    : () => _pickTime(segment, start: false),
+                onTap: _saving ? null : () => _pickTime(segment, start: false),
               ),
-              const SizedBox(width: 8),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(height: 1, color: scheme.outlineVariant),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text(
+                '时长',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              if (showAuto) ...[
+                const SizedBox(width: 7),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: soft,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: scheme.outlineVariant),
+                  ),
+                  child: Text(
+                    '自动',
+                    style: TextStyle(
+                      fontSize: 10,
+                      height: 1.3,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+              const Spacer(),
               SizedBox(
-                width: 88,
+                width: 86,
                 child: TextField(
                   key: Key('worklog_segment_minutes_$index'),
                   controller: segment.controller,
@@ -408,14 +476,36 @@ class _WorkLogFormSheetState extends ConsumerState<WorkLogFormSheet> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  textAlign: TextAlign.center,
-                  decoration: const InputDecoration(
-                    labelText: '时长',
-                    suffixText: '小时',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: scheme.onSurface,
+                  ),
+                  decoration: InputDecoration(
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(
+                    filled: true,
+                    fillColor: scheme.surface,
+                    contentPadding: const EdgeInsets.symmetric(
                       horizontal: 8,
-                      vertical: 10,
+                      vertical: 8,
+                    ),
+                    suffixText: '小时',
+                    suffixStyle: TextStyle(
+                      fontSize: 10.5,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: scheme.outline),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: scheme.outline),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: scheme.primary, width: 1.2),
                     ),
                   ),
                   onChanged: (_) {
@@ -445,26 +535,40 @@ class _WorkLogFormSheetState extends ConsumerState<WorkLogFormSheet> {
       child: InkWell(
         key: fieldKey,
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         child: Container(
           height: 42,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 9),
           decoration: BoxDecoration(
-            color: scheme.surface,
-            borderRadius: BorderRadius.circular(10),
+            color: _softSurface(scheme),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(color: scheme.outline),
           ),
-          child: Text(
-            '$label $value',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              color: placeholder
-                  ? scheme.onSurfaceVariant
-                  : scheme.onSurface,
-            ),
+          child: Row(
+            children: [
+              Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: placeholder
+                        ? scheme.onSurfaceVariant
+                        : scheme.onSurface,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

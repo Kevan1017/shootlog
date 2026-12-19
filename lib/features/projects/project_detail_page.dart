@@ -19,9 +19,11 @@ import '../../data/repositories/work_log_repository.dart';
 import '../income_records/income_record_form_sheet.dart';
 import '../income_records/income_record_providers.dart';
 import '../spaces/space_providers.dart';
+import '../work_logs/cross_night.dart';
 import '../work_logs/work_log_form_sheet.dart';
 import '../work_logs/work_log_providers.dart';
 import '../work_logs/work_log_summary.dart';
+import '../work_logs/work_segment_rows.dart';
 import 'project_form_page.dart';
 import 'project_providers.dart';
 
@@ -124,7 +126,8 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
     final confirmed = await showAppConfirmSheet(
       context,
       title: '删除项目',
-      message: '删除「${project.name}」后不可恢复。项目下的加班和收入记录会一并删除，'
+      message:
+          '删除「${project.name}」后不可恢复。项目下的加班和收入记录会一并删除，'
           '相关待办会保留但不再关联项目。',
       confirmLabel: '删除',
       destructive: true,
@@ -133,7 +136,9 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
     );
     if (!confirmed || !context.mounted) return;
 
-    final deleted = await ref.read(projectRepositoryProvider).delete(project.id);
+    final deleted = await ref
+        .read(projectRepositoryProvider)
+        .delete(project.id);
     if (!context.mounted) return;
     if (deleted > 0) {
       Navigator.of(context).pop();
@@ -176,10 +181,7 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
     final emptyRecords = Padding(
       padding: const EdgeInsets.symmetric(vertical: 28),
       child: Center(
-        child: Text(
-          '还没有记录',
-          style: TextStyle(color: scheme.onSurfaceVariant),
-        ),
+        child: Text('还没有记录', style: TextStyle(color: scheme.onSurfaceVariant)),
       ),
     );
 
@@ -220,23 +222,23 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
               _ProjectHeader(project: project, space: space),
               const SizedBox(height: 16),
               Row(
-                children: [
-                  _StatCard(
-                    value: isPersonal
-                        ? formatYuan(
+                children: isPersonal
+                    ? [
+                        _StatCard(
+                          value: formatYuan(
                             incomes.fold(0, (sum, r) => sum + r.amount),
-                          )
-                        : formatHours(minutesInMonth(logs, DateTime.now())),
-                    label: isPersonal ? '累计收入' : '本月加班',
-                  ),
-                  const SizedBox(width: 8),
-                  _StatCard(
-                    value: isPersonal
-                        ? formatYuan(unreceived)
-                        : formatHours(totalMinutes(logs)),
-                    label: isPersonal ? '未结清' : '累计加班',
-                  ),
-                ],
+                          ),
+                          label: '累计收入',
+                        ),
+                        const SizedBox(width: 8),
+                        _StatCard(value: formatYuan(unreceived), label: '未结清'),
+                      ]
+                    : [
+                        _StatCard(
+                          value: formatHours(totalMinutes(logs)),
+                          label: '总计加班',
+                        ),
+                      ],
               ),
               const SizedBox(height: 20),
               const AppSectionLabel('记录'),
@@ -276,9 +278,8 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
         minimum: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         child: FilledButton(
           key: Key(isPersonal ? 'add_income' : 'log_work'),
-          onPressed: () => isPersonal
-              ? _openIncomeSheet(context)
-              : _openLogSheet(context),
+          onPressed: () =>
+              isPersonal ? _openIncomeSheet(context) : _openLogSheet(context),
           child: Text(isPersonal ? '记一笔收入' : '记加班'),
         ),
       ),
@@ -287,10 +288,7 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
 }
 
 class _ProjectHeader extends StatelessWidget {
-  const _ProjectHeader({
-    required this.project,
-    required this.space,
-  });
+  const _ProjectHeader({required this.project, required this.space});
 
   final Project project;
   final Space? space;
@@ -377,18 +375,12 @@ class _StatCard extends StatelessWidget {
             Text(
               value,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-              ),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
             ),
             const SizedBox(height: 3),
             Text(
               label,
-              style: TextStyle(
-                fontSize: 11,
-                color: scheme.onSurfaceVariant,
-              ),
+              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
             ),
           ],
         ),
@@ -446,12 +438,12 @@ class _LogRow extends ConsumerWidget {
     final segments =
         ref.watch(workLogSegmentsProvider(log.id)).value ??
         const <WorkLogSegment>[];
-    final summary = _segmentSummary(segments);
+    final breakdown = dayWorkBreakdown([log], {log.id: segments});
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppRadius.field),
+        borderRadius: BorderRadius.circular(16),
         child: _SwipeDeleteRow(
           logId: log.id,
           openLogId: openLogId,
@@ -468,66 +460,66 @@ class _LogRow extends ConsumerWidget {
                     WorkLogFormSheet(projectId: log.projectId, log: log),
               ),
               child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
+                padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadius.field),
-                  border: Border.all(color: scheme.outline),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: scheme.outlineVariant),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(
-              color: scheme.secondary,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  formatDate(log.date),
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                if (summary.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    summary,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: scheme.onSurfaceVariant,
+                    Row(
+                      children: [
+                        Text(
+                          '${log.date.month}/${log.date.day}',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          weekdayLabel(log.date),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '加班：共 ${formatHours(breakdown.totalMinutes)}',
+                            textAlign: TextAlign.right,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: scheme.onSurfaceVariant,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
-                if (note.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    note,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-                  Text(
-                    formatHours(log.minutes),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
+                    if (breakdown.rows.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      WorkSegmentRows(breakdown: breakdown),
+                    ],
+                    if (note.isNotEmpty) ...[
+                      const SizedBox(height: 7),
+                      Text(
+                        note,
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.5,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -537,20 +529,6 @@ class _LogRow extends ConsumerWidget {
       ),
     );
   }
-
-  String _segmentSummary(List<WorkLogSegment> segments) {
-    return segments.map((segment) {
-      final start = segment.startMinute;
-      final end = segment.endMinute;
-      if (start == null || end == null) {
-        return '固定 ${formatHours(segment.minutes)}';
-      }
-      return '${_hm(start)}–${_hm(end)}';
-    }).join('、');
-  }
-
-  String _hm(int minutes) =>
-      '${twoDigits(minutes ~/ 60)}:${twoDigits(minutes % 60)}';
 }
 
 /// 左滑露出右侧删除按钮的列表行。
@@ -797,10 +775,7 @@ class _IncomeRow extends ConsumerWidget {
                     ),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  child: const Text(
-                    '标记结款',
-                    style: TextStyle(fontSize: 12),
-                  ),
+                  child: const Text('标记结款', style: TextStyle(fontSize: 12)),
                 ),
             ],
           ),

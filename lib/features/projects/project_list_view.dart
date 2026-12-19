@@ -87,11 +87,8 @@ class _ProjectListViewState extends ConsumerState<ProjectListView> {
           children: [
             _pill(label: '全部', spaceId: null),
             ...spaces.map(
-              (space) => _pill(
-                label: space.name,
-                spaceId: space.id,
-                space: space,
-              ),
+              (space) =>
+                  _pill(label: space.name, spaceId: space.id, space: space),
             ),
           ],
         ),
@@ -130,7 +127,10 @@ class _ProjectListViewState extends ConsumerState<ProjectListView> {
               onTap: () => setState(() => _showCompleted = !_showCompleted),
               trailing: _chevron(_showCompleted),
             ),
-            if (_showCompleted) ..._cards(completed, spaceById),
+            if (_showCompleted) ...[
+              const SizedBox(height: AppSpacing.sm),
+              ..._cards(completed, spaceById),
+            ],
           ],
           if (archived.isNotEmpty) ...[
             _groupHeader(
@@ -140,7 +140,10 @@ class _ProjectListViewState extends ConsumerState<ProjectListView> {
               onTap: () => setState(() => _showArchived = !_showArchived),
               trailing: _chevron(_showArchived),
             ),
-            if (_showArchived) ..._cards(archived, spaceById),
+            if (_showArchived) ...[
+              const SizedBox(height: AppSpacing.sm),
+              ..._cards(archived, spaceById),
+            ],
           ],
         ],
       ],
@@ -187,31 +190,37 @@ class _ProjectListViewState extends ConsumerState<ProjectListView> {
     Widget? trailing,
   }) {
     final scheme = Theme.of(context).colorScheme;
+    final collapsible = onTap != null;
     return InkWell(
       key: key,
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.only(top: 6, bottom: 2),
-        child: Row(
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                letterSpacing: 0.4,
-                fontWeight: FontWeight.w500,
-                color: scheme.onSurfaceVariant,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: collapsible ? 36 : 0),
+        child: Padding(
+          padding: collapsible
+              ? const EdgeInsets.symmetric(vertical: 8)
+              : const EdgeInsets.only(top: 6, bottom: 2),
+          child: Row(
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  letterSpacing: 0.4,
+                  fontWeight: FontWeight.w500,
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              '$count',
-              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-            ),
-            const Spacer(),
-            ?trailing,
-          ],
+              const SizedBox(width: 6),
+              Text(
+                '$count',
+                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+              ),
+              const Spacer(),
+              ?trailing,
+            ],
+          ),
         ),
       ),
     );
@@ -223,11 +232,7 @@ class _ProjectListViewState extends ConsumerState<ProjectListView> {
     color: Theme.of(context).colorScheme.onSurfaceVariant,
   );
 
-  Widget _pill({
-    required String label,
-    required int? spaceId,
-    Space? space,
-  }) {
+  Widget _pill({required String label, required int? spaceId, Space? space}) {
     final scheme = Theme.of(context).colorScheme;
     final selected = widget.spaceFilter == spaceId;
     final accent = space == null
@@ -395,11 +400,7 @@ class _ProjectCard extends StatelessWidget {
           ),
           if (space != null) SpaceTag(space: space!),
           const SizedBox(width: 4),
-          Icon(
-            Icons.chevron_right,
-            size: 18,
-            color: scheme.onSurfaceVariant,
-          ),
+          Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
         ],
       ),
     );

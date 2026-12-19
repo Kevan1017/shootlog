@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../core/format.dart';
@@ -17,6 +19,7 @@ class DailyCalendar extends StatefulWidget {
     required this.logDates,
     required this.todoDates,
     this.projectDates = const {},
+    this.onMonthChanged,
     required this.summaryFor,
     required this.onSelect,
   });
@@ -27,6 +30,7 @@ class DailyCalendar extends StatefulWidget {
   final Set<DateTime> logDates;
   final Set<DateTime> todoDates;
   final Set<DateTime> projectDates;
+  final ValueChanged<DateTime>? onMonthChanged;
 
   /// 按月份给出该月的摘要与工时分布。
   final ({String summary, String? detail}) Function(DateTime month) summaryFor;
@@ -90,8 +94,9 @@ class _DailyCalendarState extends State<DailyCalendar> {
       key: const Key('daily_calendar'),
       builder: (context, constraints) {
         final cell = constraints.maxWidth / 7;
+        final rowHeight = math.max(cell, 58.0);
         return SizedBox(
-          height: _headerHeight + cell * 6,
+          height: _headerHeight + rowHeight * 6,
           child: Column(
             children: [
               SizedBox(
@@ -195,7 +200,10 @@ class _DailyCalendarState extends State<DailyCalendar> {
               Expanded(
                 child: PageView.builder(
                   controller: _controller,
-                  onPageChanged: (index) => setState(() => _page = index),
+                  onPageChanged: (index) {
+                    setState(() => _page = index);
+                    widget.onMonthChanged?.call(_monthOf(index));
+                  },
                   itemBuilder: (context, index) =>
                       _gridPage(context, _monthOf(index)),
                 ),
@@ -217,20 +225,30 @@ class _DailyCalendarState extends State<DailyCalendar> {
     return ColoredBox(
       key: ValueKey('${month.year}-${month.month}'),
       color: scheme.surface,
-      child: GridView.builder(
-        padding: EdgeInsets.zero,
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: 42,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 7,
-          childAspectRatio: 1,
-        ),
-        itemBuilder: (context, index) {
-          if (index < leading || index >= leading + daysInMonth) {
-            return const SizedBox.shrink();
-          }
-          final day = DateTime(month.year, month.month, index - leading + 1);
-          return _dayCell(context, day, today);
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final cell = constraints.maxWidth / 7;
+          final rowHeight = math.max(cell, 58.0);
+          return GridView.builder(
+            padding: EdgeInsets.zero,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: 42,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 7,
+              mainAxisExtent: rowHeight,
+            ),
+            itemBuilder: (context, index) {
+              if (index < leading || index >= leading + daysInMonth) {
+                return const SizedBox.shrink();
+              }
+              final day = DateTime(
+                month.year,
+                month.month,
+                index - leading + 1,
+              );
+              return _dayCell(context, day, today);
+            },
+          );
         },
       ),
     );
@@ -263,61 +281,69 @@ class _DailyCalendarState extends State<DailyCalendar> {
       key: ValueKey('day_${formatDate(day)}'),
       customBorder: const CircleBorder(),
       onTap: () => widget.onSelect(day),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 28,
-            height: 28,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: isSelected ? scheme.primary : Colors.transparent,
-              shape: BoxShape.circle,
-              border: isToday && !isSelected
-                  ? Border.all(color: scheme.primary)
-                  : null,
-            ),
-            child: Text(
-              '${day.day}',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: isToday || isSelected
-                    ? FontWeight.w600
-                    : FontWeight.w400,
-                color: isSelected ? scheme.onPrimary : scheme.onSurface,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: isSelected ? scheme.primary : Colors.transparent,
+                shape: BoxShape.circle,
+                border: isToday && !isSelected
+                    ? Border.all(color: scheme.primary)
+                    : null,
+              ),
+              child: Text(
+                '${day.day}',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: isToday || isSelected
+                      ? FontWeight.w600
+                      : FontWeight.w400,
+                  color: isSelected ? scheme.onPrimary : scheme.onSurface,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 1),
-          SizedBox(
-            height: 11,
-            child: Text(
-              lunar.text,
-              maxLines: 1,
-              overflow: TextOverflow.clip,
-              style: TextStyle(
-                fontSize: 8.5,
-                height: 1.2,
-                color: lunar.highlighted
-                    ? scheme.error
-                    : scheme.onSurfaceVariant,
+            const SizedBox(height: 1),
+            SizedBox(
+              height: 11,
+              child: Text(
+                lunar.text,
+                maxLines: 1,
+                overflow: TextOverflow.clip,
+                style: TextStyle(
+                  fontSize: 8.5,
+                  height: 1.2,
+                  color: lunar.highlighted
+                      ? scheme.error
+                      : scheme.onSurfaceVariant,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 1),
-          SizedBox(
-            height: 4,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (var i = 0; i < marks.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 2),
-                  marks[i],
-                ],
-              ],
+            const SizedBox(height: 1),
+            SizedBox(
+              height: 16,
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < marks.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 2),
+                        marks[i],
+                      ],
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

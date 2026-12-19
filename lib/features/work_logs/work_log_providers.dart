@@ -12,6 +12,10 @@ final workLogsProvider = StreamProvider.family<List<WorkLog>, int>(
       ref.watch(workLogRepositoryProvider).watchByProject(projectId),
 );
 
+final allWorkLogSegmentsProvider = StreamProvider<List<WorkLogSegment>>(
+  (ref) => ref.watch(workLogRepositoryProvider).watchAllSegments(),
+);
+
 final workLogSegmentsProvider =
     StreamProvider.family<List<WorkLogSegment>, int>(
       (ref, workLogId) =>

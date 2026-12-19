@@ -159,6 +159,15 @@ class WorkLogRepository {
             ]))
           .get();
 
+  Stream<List<WorkLogSegment>> watchAllSegments() =>
+      (_db.select(_db.workLogSegments)
+            ..orderBy([
+              (t) => OrderingTerm.asc(t.workLogId),
+              (t) => OrderingTerm.asc(t.sortOrder),
+              (t) => OrderingTerm.asc(t.id),
+            ]))
+          .watch();
+
   Stream<List<WorkLogSegment>> watchSegments(int workLogId) =>
       (_db.select(_db.workLogSegments)
             ..where((t) => t.workLogId.equals(workLogId))

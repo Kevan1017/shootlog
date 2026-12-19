@@ -10,7 +10,6 @@ import '../../core/labels.dart';
 import '../../core/space_color.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/app_card.dart';
-import '../../core/widgets/tap_card.dart';
 import '../daily_reports/daily_calendar.dart';
 import '../daily_reports/day_detail_page.dart';
 import '../daily_reports/daily_report_list_page.dart';
@@ -22,8 +21,9 @@ import '../projects/project_schedule.dart';
 import '../search/search_page.dart';
 import '../spaces/space_providers.dart';
 import '../todos/todo_providers.dart';
+import '../work_logs/cross_night.dart';
 import '../work_logs/work_log_providers.dart';
-import '../work_logs/work_log_summary.dart';
+import '../work_logs/work_segment_rows.dart';
 import 'home_shortcuts.dart';
 
 class HomePage extends ConsumerStatefulWidget {
@@ -36,6 +36,7 @@ class HomePage extends ConsumerStatefulWidget {
 class _HomePageState extends ConsumerState<HomePage> {
   late DateTime _now;
   late DateTime _selected;
+  DateTime? _viewedMonth;
   Timer? _clock;
   final GlobalKey _selectedCardKey = GlobalKey();
 
@@ -80,6 +81,14 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   void _openTodosTab() => shellTabRequest.value = 2;
 
+  void _handleMonthChanged(DateTime month) {
+    if (!mounted) return;
+    final normalized = DateTime(month.year, month.month, 1);
+    final isCurrent =
+        normalized.year == _now.year && normalized.month == _now.month;
+    setState(() => _viewedMonth = isCurrent ? null : normalized);
+  }
+
   void _revealSelectedCard() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final cardContext = _selectedCardKey.currentContext;
@@ -99,6 +108,9 @@ class _HomePageState extends ConsumerState<HomePage> {
     final reports =
         ref.watch(dailyReportsProvider).value ?? const <DailyReport>[];
     final logs = ref.watch(allWorkLogsProvider).value ?? const <WorkLog>[];
+    final segments =
+        ref.watch(allWorkLogSegmentsProvider).value ?? const <WorkLogSegment>[];
+    final segmentsByLog = groupSegmentsByLog(segments);
     final projects = ref.watch(projectListProvider).value ?? const <Project>[];
     final spaces = ref.watch(spaceListProvider).value ?? const <Space>[];
 
@@ -121,11 +133,20 @@ class _HomePageState extends ConsumerState<HomePage> {
     };
     final incomes =
         ref.watch(allIncomeRecordsProvider).value ?? const <IncomeRecord>[];
+    final viewedMonth = _viewedMonth ?? DateTime(today.year, today.month, 1);
     final monthMinutes = logs
-        .where((l) => l.date.year == today.year && l.date.month == today.month)
+        .where(
+          (l) =>
+              l.date.year == viewedMonth.year &&
+              l.date.month == viewedMonth.month,
+        )
         .fold(0, (sum, l) => sum + l.minutes);
     final monthIncome = incomes
-        .where((r) => r.date.year == today.year && r.date.month == today.month)
+        .where(
+          (r) =>
+              r.date.year == viewedMonth.year &&
+              r.date.month == viewedMonth.month,
+        )
         .fold(0, (sum, r) => sum + r.amount);
     final unreceivedAmount = incomes
         .where((r) => !r.received)
@@ -184,6 +205,8 @@ class _HomePageState extends ConsumerState<HomePage> {
     }
     final selectedTitle = selectedReport?.title.trim() ?? '';
     final selectedLogs = logsByDate[_selected] ?? const <WorkLog>[];
+    final selectedWork = dayWorkBreakdown(selectedLogs, segmentsByLog);
+    final logDates = <DateTime>{for (final log in logs) dayOf(log.date)};
     final selectedProjects = projectsOnDay(projects, _selected)
         .map((project) => (project: project, space: spaceById[project.spaceId]))
         .toList();
@@ -196,9 +219,9 @@ class _HomePageState extends ConsumerState<HomePage> {
             key: const Key('open_search'),
             tooltip: '搜索',
             icon: const Icon(Icons.search),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const SearchPage()),
-            ),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute<void>(builder: (_) => const SearchPage())),
           ),
           const SizedBox(width: 8),
         ],
@@ -280,9 +303,10 @@ class _HomePageState extends ConsumerState<HomePage> {
               initialMonth: DateTime(today.year, today.month, 1),
               selected: _selected,
               reportDates: reportByDate.keys.toSet(),
-              logDates: logsByDate.keys.toSet(),
+              logDates: logDates,
               todoDates: todoDates,
               projectDates: projectDates,
+              onMonthChanged: _handleMonthChanged,
               summaryFor: summaryFor,
               onSelect: (day) {
                 setState(() => _selected = day);
@@ -306,12 +330,10 @@ class _HomePageState extends ConsumerState<HomePage> {
             key: _selectedCardKey,
             date: _selected,
             title: selectedTitle,
-            workSummary: workSummaryText(selectedLogs),
+            work: selectedWork,
             projects: selectedProjects,
-            onTap: () => _openDay(
-              _selected,
-              readOnly: selectedTitle.isNotEmpty,
-            ),
+            onTap: () =>
+                _openDay(_selected, readOnly: selectedTitle.isNotEmpty),
             onOpenProject: _openProject,
           ),
         ],
@@ -448,7 +470,7 @@ class _SelectedDayCard extends StatelessWidget {
     super.key,
     required this.date,
     required this.title,
-    required this.workSummary,
+    required this.work,
     required this.projects,
     required this.onTap,
     required this.onOpenProject,
@@ -456,7 +478,7 @@ class _SelectedDayCard extends StatelessWidget {
 
   final DateTime date;
   final String title;
-  final String workSummary;
+  final DayWorkBreakdown work;
   final List<({Project project, Space? space})> projects;
   final VoidCallback onTap;
   final ValueChanged<Project> onOpenProject;
@@ -464,12 +486,11 @@ class _SelectedDayCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final hasDayEntry = title.isNotEmpty || workSummary.isNotEmpty;
+    final hasDayEntry = title.isNotEmpty || work.hasWork;
     final isEmpty = !hasDayEntry && projects.isEmpty;
 
-    return TapCard(
+    return AppCard(
       key: const Key('selected_day'),
-      onTap: onTap,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -506,34 +527,36 @@ class _SelectedDayCard extends StatelessWidget {
           if (isEmpty)
             Text(
               '这天还没有记录',
-              style: TextStyle(
-                fontSize: 13,
-                color: scheme.onSurfaceVariant,
-              ),
+              style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
             )
           else ...[
             if (hasDayEntry) ...[
-              Text(
-                title.isEmpty ? '未填写' : title,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: title.isEmpty
-                      ? FontWeight.w400
-                      : FontWeight.w500,
-                  color: title.isEmpty
-                      ? scheme.onSurfaceVariant
-                      : scheme.onSurface,
-                ),
-              ),
-              if (workSummary.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  workSummary,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: scheme.onSurfaceVariant,
+              SizedBox(
+                width: double.infinity,
+                child: InkWell(
+                  key: const Key('selected_log'),
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: onTap,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      title.isEmpty ? '这天的日报还没写' : title,
+                      style: TextStyle(
+                        fontSize: title.isEmpty ? 13 : 15,
+                        fontWeight: title.isEmpty
+                            ? FontWeight.w400
+                            : FontWeight.w500,
+                        color: title.isEmpty
+                            ? scheme.onSurfaceVariant
+                            : scheme.onSurface,
+                      ),
+                    ),
                   ),
                 ),
+              ),
+              if (work.hasWork) ...[
+                const SizedBox(height: 8),
+                WorkSegmentSection(breakdown: work),
               ],
             ],
             if (projects.isNotEmpty) ...[
@@ -566,10 +589,7 @@ class _SelectedDayCard extends StatelessWidget {
 }
 
 class _SelectedProjectRow extends StatelessWidget {
-  const _SelectedProjectRow({
-    required this.entry,
-    required this.onTap,
-  });
+  const _SelectedProjectRow({required this.entry, required this.onTap});
 
   final ({Project project, Space? space}) entry;
   final VoidCallback onTap;
@@ -607,11 +627,7 @@ class _SelectedProjectRow extends StatelessWidget {
                 style: const TextStyle(fontSize: 14),
               ),
             ),
-            Icon(
-              Icons.chevron_right,
-              size: 16,
-              color: scheme.onSurfaceVariant,
-            ),
+            Icon(Icons.chevron_right, size: 16, color: scheme.onSurfaceVariant),
           ],
         ),
       ),

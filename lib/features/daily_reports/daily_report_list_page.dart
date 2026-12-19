@@ -5,12 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/database/database.dart';
 import '../../core/format.dart';
+import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_empty_state.dart';
 import '../../core/widgets/app_form_sheet.dart';
 import '../../core/widgets/app_toast.dart';
-import '../../core/widgets/tap_card.dart';
+import '../work_logs/cross_night.dart';
 import '../work_logs/work_log_providers.dart';
-import '../work_logs/work_log_summary.dart';
+import '../work_logs/work_segment_rows.dart';
 import 'daily_report_providers.dart';
 import 'day_detail_page.dart';
 import 'log_text.dart';
@@ -64,10 +65,7 @@ class _DailyReportListPageState extends ConsumerState<DailyReportListPage> {
     } catch (error) {
       debugPrint('导出失败: $error');
       if (!mounted) return;
-      showAppToast(
-        context,
-        kDebugMode ? '导出失败：$error' : '导出失败，请稍后重试',
-      );
+      showAppToast(context, kDebugMode ? '导出失败：$error' : '导出失败，请稍后重试');
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -78,6 +76,9 @@ class _DailyReportListPageState extends ConsumerState<DailyReportListPage> {
     final reports =
         ref.watch(dailyReportsProvider).value ?? const <DailyReport>[];
     final logs = ref.watch(allWorkLogsProvider).value ?? const <WorkLog>[];
+    final segments =
+        ref.watch(allWorkLogSegmentsProvider).value ?? const <WorkLogSegment>[];
+    final segmentsByLog = groupSegmentsByLog(segments);
     final today = dayOf(DateTime.now());
 
     final reportDates = <DateTime, DailyReport>{};
@@ -129,7 +130,7 @@ class _DailyReportListPageState extends ConsumerState<DailyReportListPage> {
           ),
           Expanded(
             child: _mode == _LogMode.day
-                ? _dayList(today, reportDates, logsByDate)
+                ? _dayList(today, reportDates, logsByDate, segmentsByLog)
                 : _groupedList(reports),
           ),
         ],
@@ -141,6 +142,7 @@ class _DailyReportListPageState extends ConsumerState<DailyReportListPage> {
     DateTime today,
     Map<DateTime, DailyReport> reportDates,
     Map<DateTime, List<WorkLog>> logsByDate,
+    Map<int, List<WorkLogSegment>> segmentsByLog,
   ) {
     final dates = <DateTime>{...reportDates.keys, ...logsByDate.keys}.toList()
       ..sort((a, b) => b.compareTo(a));
@@ -152,10 +154,11 @@ class _DailyReportListPageState extends ConsumerState<DailyReportListPage> {
       separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
         final date = dates[index];
+        final dayLogs = logsByDate[date] ?? const <WorkLog>[];
         return _reportCard(
           date: date,
           report: reportDates[date],
-          summary: workSummaryText(logsByDate[date] ?? const <WorkLog>[]),
+          work: dayWorkBreakdown(dayLogs, segmentsByLog),
           today: today,
         );
       },
@@ -178,7 +181,6 @@ class _DailyReportListPageState extends ConsumerState<DailyReportListPage> {
               child: _reportCard(
                 date: dayOf(report.date),
                 report: report,
-                summary: '',
                 today: today,
               ),
             ),
@@ -201,14 +203,13 @@ class _DailyReportListPageState extends ConsumerState<DailyReportListPage> {
           const SizedBox(width: 8),
           Text(
             '${group.reports.length} 篇',
-            style: TextStyle(
-              fontSize: 12,
-              color: scheme.onSurfaceVariant,
-            ),
+            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
           ),
           const Spacer(),
           IconButton(
-            key: ValueKey('copy_group_${_mode.name}_${formatDate(group.start)}'),
+            key: ValueKey(
+              'copy_group_${_mode.name}_${formatDate(group.start)}',
+            ),
             tooltip: '复制',
             visualDensity: VisualDensity.compact,
             onPressed: () => _copy(group),
@@ -231,16 +232,16 @@ class _DailyReportListPageState extends ConsumerState<DailyReportListPage> {
   Widget _reportCard({
     required DateTime date,
     required DailyReport? report,
-    required String summary,
+    DayWorkBreakdown? work,
     required DateTime today,
   }) {
     final scheme = Theme.of(context).colorScheme;
     final content = report?.content?.trim() ?? '';
     final title = report?.title.trim() ?? '';
 
-    return TapCard(
+    return AppCard(
       key: ValueKey('daily_${formatDate(date)}'),
-      onTap: () => _open(date, readOnly: report != null),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -264,38 +265,52 @@ class _DailyReportListPageState extends ConsumerState<DailyReportListPage> {
                 ),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            title.isEmpty ? '未填写' : title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w500,
-              color: title.isEmpty ? scheme.onSurfaceVariant : scheme.onSurface,
+          const SizedBox(height: 2),
+          SizedBox(
+            width: double.infinity,
+            child: InkWell(
+              key: ValueKey('daily_log_${formatDate(date)}'),
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => _open(date, readOnly: report != null),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title.isEmpty ? '这天的日报还没写' : title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: title.isEmpty ? 13 : 15,
+                        fontWeight: title.isEmpty
+                            ? FontWeight.w400
+                            : FontWeight.w500,
+                        color: title.isEmpty
+                            ? scheme.onSurfaceVariant
+                            : scheme.onSurface,
+                      ),
+                    ),
+                    if (content.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        content,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
-          if (content.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              content,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12.5,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-          if (summary.isNotEmpty) ...[
+          if (work != null && work.hasWork) ...[
             const SizedBox(height: 8),
-            Text(
-              summary,
-              style: TextStyle(
-                fontSize: 12,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
+            WorkSegmentSection(breakdown: work),
           ],
         ],
       ),
