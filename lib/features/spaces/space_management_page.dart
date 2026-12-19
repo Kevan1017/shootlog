@@ -66,7 +66,7 @@ class SpaceManagementPage extends ConsumerWidget {
       }
     } catch (_) {
       if (!context.mounted) return;
-      showAppToast(context, '空间名称已存在');
+      showAppToast(context, '空间名称已存在', tone: AppToastTone.error);
     }
   }
 
@@ -77,7 +77,11 @@ class SpaceManagementPage extends ConsumerWidget {
     int projectCount,
   ) async {
     if (projectCount > 0) {
-      showAppToast(context, '「${space.name}」下还有 $projectCount 个项目，不能删除');
+      showAppToast(
+        context,
+        '「${space.name}」下还有 $projectCount 个项目，不能删除',
+        tone: AppToastTone.error,
+      );
       return;
     }
 
@@ -94,7 +98,7 @@ class SpaceManagementPage extends ConsumerWidget {
 
     final deleted = await ref.read(spaceRepositoryProvider).delete(space.id);
     if (!deleted && context.mounted) {
-      showAppToast(context, '删除失败，请稍后重试');
+      showAppToast(context, '删除失败，请稍后重试', tone: AppToastTone.error);
     }
   }
 

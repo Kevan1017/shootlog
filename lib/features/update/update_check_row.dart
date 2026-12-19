@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../core/widgets/app_toast.dart';
 import 'update_service.dart';
 import 'update_sheet.dart';
 
@@ -36,17 +37,17 @@ class _UpdateCheckRowState extends ConsumerState<UpdateCheckRow> {
       try {
         info = await PackageInfo.fromPlatform();
       } catch (_) {
-        _toast('检查更新失败，请稍后再试');
+        _toast('检查更新失败，请稍后再试', tone: AppToastTone.error);
         return;
       }
       final update = await ref.read(updateApiProvider).fetchLatest();
       if (!mounted) return;
       if (update == null) {
-        _toast('检查更新失败，请稍后再试');
+        _toast('检查更新失败，请稍后再试', tone: AppToastTone.error);
         return;
       }
       if (!isNewerVersion(update.version, info.version)) {
-        _toast('已是最新版本 v${info.version}');
+        _toast('已是最新版本 v${info.version}', tone: AppToastTone.success);
         return;
       }
       await showUpdateSheet(
@@ -59,11 +60,9 @@ class _UpdateCheckRowState extends ConsumerState<UpdateCheckRow> {
     }
   }
 
-  void _toast(String text) {
+  void _toast(String text, {AppToastTone tone = AppToastTone.info}) {
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(SnackBar(content: Text(text)));
+    showAppToast(context, text, tone: tone);
   }
 
   @override

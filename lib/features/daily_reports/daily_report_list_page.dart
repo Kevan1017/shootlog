@@ -42,7 +42,7 @@ class _DailyReportListPageState extends ConsumerState<DailyReportListPage> {
       ClipboardData(text: buildDailyLogText(group.reports)),
     );
     if (!mounted) return;
-    showAppToast(context, '已复制到剪贴板');
+    showAppToast(context, '已复制到剪贴板', tone: AppToastTone.success);
   }
 
   Future<void> _export(_ReportGroup group) async {
@@ -65,7 +65,11 @@ class _DailyReportListPageState extends ConsumerState<DailyReportListPage> {
     } catch (error) {
       debugPrint('导出失败: $error');
       if (!mounted) return;
-      showAppToast(context, kDebugMode ? '导出失败：$error' : '导出失败，请稍后重试');
+      showAppToast(
+        context,
+        kDebugMode ? '导出失败：$error' : '导出失败，请稍后重试',
+        tone: AppToastTone.error,
+      );
     } finally {
       if (mounted) setState(() => _exporting = false);
     }

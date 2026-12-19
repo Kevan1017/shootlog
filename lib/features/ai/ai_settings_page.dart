@@ -80,7 +80,7 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
         );
     if (!mounted) return;
     setState(() => _saving = false);
-    showAppToast(context, 'AI 配置已保存');
+    showAppToast(context, 'AI 配置已保存', tone: AppToastTone.success);
     Navigator.of(context).pop();
   }
 
@@ -94,7 +94,7 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
       _baseUrl.text = aiPresets.first.baseUrl;
       _model.text = aiPresets.first.model;
     });
-    showAppToast(context, '已清除 AI 配置');
+    showAppToast(context, '已清除 AI 配置', tone: AppToastTone.success);
   }
 
   @override

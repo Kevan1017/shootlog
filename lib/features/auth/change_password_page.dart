@@ -48,7 +48,7 @@ class _ChangePasswordPageState extends ConsumerState<ChangePasswordPage> {
         newPassword: _newPasswordController.text,
       );
       if (mounted) {
-        showAppToast(context, '密码已修改');
+        showAppToast(context, '密码已修改', tone: AppToastTone.success);
         Navigator.of(context).pop();
       }
     } on AuthException catch (e) {

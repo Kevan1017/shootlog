@@ -13,7 +13,6 @@ import '../../core/widgets/app_menu_sheet.dart';
 import '../../core/widgets/app_section_label.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/space_tag.dart';
-import '../../core/widgets/undo_toast.dart';
 import '../../data/repositories/repository_providers.dart';
 import '../../data/repositories/work_log_repository.dart';
 import '../income_records/income_record_form_sheet.dart';
@@ -38,25 +37,11 @@ class ProjectDetailPage extends ConsumerStatefulWidget {
 
 class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
   final ValueNotifier<int?> _openLogId = ValueNotifier<int?>(null);
-  ({int id, String message, VoidCallback onUndo})? _undoToast;
-  int _toastSeq = 0;
 
   @override
   void dispose() {
     _openLogId.dispose();
     super.dispose();
-  }
-
-  void _showUndoToast(String message, VoidCallback onUndo) {
-    setState(() {
-      _toastSeq += 1;
-      _undoToast = (id: _toastSeq, message: message, onUndo: onUndo);
-    });
-  }
-
-  void _dismissUndoToast(int id) {
-    if (!mounted || _undoToast?.id != id) return;
-    setState(() => _undoToast = null);
   }
 
   void _openLogSheet(BuildContext context) {
@@ -119,6 +104,7 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
               ProjectStatus.archived => '已归档',
             }
           : '状态更新失败，请稍后重试',
+      tone: updated ? AppToastTone.success : AppToastTone.error,
     );
   }
 
@@ -143,7 +129,7 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
     if (deleted > 0) {
       Navigator.of(context).pop();
     } else {
-      showAppToast(context, '删除失败，请稍后重试');
+      showAppToast(context, '删除失败，请稍后重试', tone: AppToastTone.error);
     }
   }
 
@@ -174,7 +160,6 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
     final logs = logsAsync.value ?? const <WorkLog>[];
     final incomes = incomesAsync.value ?? const <IncomeRecord>[];
     final isPersonal = space?.kind == SpaceKind.personal;
-    final undoToast = _undoToast;
     final unreceived = incomes
         .where((r) => !r.received)
         .fold(0, (sum, r) => sum + r.amount);
@@ -214,64 +199,47 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
           const SizedBox(width: 8),
         ],
       ),
-      body: Stack(
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            children: [
-              _ProjectHeader(project: project, space: space),
-              const SizedBox(height: 16),
-              Row(
-                children: isPersonal
-                    ? [
-                        _StatCard(
-                          value: formatYuan(
-                            incomes.fold(0, (sum, r) => sum + r.amount),
-                          ),
-                          label: '累计收入',
-                        ),
-                        const SizedBox(width: 8),
-                        _StatCard(value: formatYuan(unreceived), label: '未结清'),
-                      ]
-                    : [
-                        _StatCard(
-                          value: formatHours(totalMinutes(logs)),
-                          label: '总计加班',
-                        ),
-                      ],
-              ),
-              const SizedBox(height: 20),
-              const AppSectionLabel('记录'),
-              const SizedBox(height: 8),
-              if (isPersonal)
-                ...incomes.isEmpty
-                    ? [emptyRecords]
-                    : incomes.map((record) => _IncomeRow(record: record))
-              else
-                ...logs.isEmpty
-                    ? [emptyRecords]
-                    : logs.map(
-                        (log) => _LogRow(
-                          key: ValueKey(log.id),
-                          log: log,
-                          openLogId: _openLogId,
-                          showUndoToast: _showUndoToast,
-                        ),
+          _ProjectHeader(project: project, space: space),
+          const SizedBox(height: 16),
+          Row(
+            children: isPersonal
+                ? [
+                    _StatCard(
+                      value: formatYuan(
+                        incomes.fold(0, (sum, r) => sum + r.amount),
                       ),
-            ],
+                      label: '累计收入',
+                    ),
+                    const SizedBox(width: 8),
+                    _StatCard(value: formatYuan(unreceived), label: '未结清'),
+                  ]
+                : [
+                    _StatCard(
+                      value: formatHours(totalMinutes(logs)),
+                      label: '总计加班',
+                    ),
+                  ],
           ),
-          if (undoToast != null)
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 12,
-              child: UndoToast(
-                key: ValueKey('undo_toast_${undoToast.id}'),
-                message: undoToast.message,
-                onUndo: undoToast.onUndo,
-                onDismissed: () => _dismissUndoToast(undoToast.id),
-              ),
-            ),
+          const SizedBox(height: 20),
+          const AppSectionLabel('记录'),
+          const SizedBox(height: 8),
+          if (isPersonal)
+            ...incomes.isEmpty
+                ? [emptyRecords]
+                : incomes.map((record) => _IncomeRow(record: record))
+          else
+            ...logs.isEmpty
+                ? [emptyRecords]
+                : logs.map(
+                    (log) => _LogRow(
+                      key: ValueKey(log.id),
+                      log: log,
+                      openLogId: _openLogId,
+                    ),
+                  ),
         ],
       ),
       bottomNavigationBar: SafeArea(
@@ -390,18 +358,12 @@ class _StatCard extends StatelessWidget {
 }
 
 class _LogRow extends ConsumerWidget {
-  const _LogRow({
-    super.key,
-    required this.log,
-    required this.openLogId,
-    required this.showUndoToast,
-  });
+  const _LogRow({super.key, required this.log, required this.openLogId});
 
   final WorkLog log;
   final ValueNotifier<int?> openLogId;
-  final void Function(String message, VoidCallback onUndo) showUndoToast;
 
-  Future<void> _delete(WidgetRef ref) async {
+  Future<void> _delete(BuildContext context, WidgetRef ref) async {
     final repository = ref.read(workLogRepositoryProvider);
     final segments = await repository.getSegments(log.id);
     final inputs = segments
@@ -419,9 +381,12 @@ class _LogRow extends ConsumerWidget {
     if (openLogId.value == log.id) {
       openLogId.value = null;
     }
-    showUndoToast(
+    if (!context.mounted) return;
+    showAppToast(
+      context,
       '已删除这条加班',
-      () => repository.createWithSegments(
+      actionLabel: '撤销',
+      onAction: () => repository.createWithSegments(
         projectId: log.projectId,
         date: log.date,
         segments: inputs,
@@ -448,7 +413,7 @@ class _LogRow extends ConsumerWidget {
           logId: log.id,
           openLogId: openLogId,
           actionKey: ValueKey('delete_log_${log.id}'),
-          onDelete: () => _delete(ref),
+          onDelete: () => _delete(context, ref),
           child: Material(
             color: scheme.surface,
             child: InkWell(

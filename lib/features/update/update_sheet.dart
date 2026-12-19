@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/widgets/app_toast.dart';
 import 'update_service.dart';
 
 Future<void> showUpdateSheet(
@@ -23,7 +24,6 @@ class _UpdateSheet extends StatelessWidget {
   final String currentVersion;
 
   Future<void> _download(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
     var opened = false;
     try {
       opened = await launchUrl(
@@ -33,9 +33,11 @@ class _UpdateSheet extends StatelessWidget {
     } catch (_) {
       opened = false;
     }
-    if (!opened) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('无法打开浏览器，请访问 ${update.downloadUrl}')),
+    if (!opened && context.mounted) {
+      showAppToast(
+        context,
+        '无法打开浏览器，请访问 ${update.downloadUrl}',
+        tone: AppToastTone.error,
       );
     }
   }

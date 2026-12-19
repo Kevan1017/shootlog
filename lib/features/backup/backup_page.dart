@@ -79,15 +79,15 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       } catch (_) {
         // 清理失败不影响本次备份结果，下次上传再清。
       }
-      _toast('备份完成');
+      _toast('备份完成', tone: AppToastTone.success);
     } on BackupApiException catch (e) {
       if (e.unauthorized) {
         if (mounted) setState(() => _needLogin = true);
       } else {
-        _toast(e.message);
+        _toast(e.message, tone: AppToastTone.error);
       }
     } catch (_) {
-      _toast('备份失败，请稍后重试');
+      _toast('备份失败，请稍后重试', tone: AppToastTone.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -104,13 +104,13 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         filename: service.archiveName(),
         bytes: bytes,
       );
-      if (saved) _toast('已保存到「拾光」');
+      if (saved) _toast('已保存到「拾光」', tone: AppToastTone.success);
     } on StoragePermissionRequired {
       if (!mounted) return;
       setState(() => _localBusy = false);
       await _promptStoragePermission();
     } catch (_) {
-      _toast('保存失败，请稍后重试');
+      _toast('保存失败，请稍后重试', tone: AppToastTone.error);
     } finally {
       if (mounted) setState(() => _localBusy = false);
     }
@@ -237,11 +237,11 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       } catch (_) {
         // 清理失败不影响本次上传结果，下次上传再清。
       }
-      _toast('已上传到云盘');
+      _toast('已上传到云盘', tone: AppToastTone.success);
     } on WebDavException catch (e) {
-      _toast(e.message);
+      _toast(e.message, tone: AppToastTone.error);
     } catch (_) {
-      _toast('上传失败，请稍后重试');
+      _toast('上传失败，请稍后重试', tone: AppToastTone.error);
     } finally {
       if (mounted) setState(() => _davBusy = false);
     }
@@ -274,7 +274,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         await _promptStoragePermission();
         return;
       } catch (_) {
-        _toast('当前数据备份失败，已取消恢复');
+        _toast('当前数据备份失败，已取消恢复', tone: AppToastTone.error);
         return;
       }
 
@@ -292,14 +292,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       if (e.unauthorized) {
         setState(() => _needLogin = true);
       } else {
-        _toast(e.message);
+        _toast(e.message, tone: AppToastTone.error);
       }
     } on WebDavException catch (e) {
-      _toast(e.message);
+      _toast(e.message, tone: AppToastTone.error);
     } on RestoreException catch (e) {
-      _toast(e.message);
+      _toast(e.message, tone: AppToastTone.error);
     } catch (_) {
-      _toast('恢复失败，请稍后重试');
+      _toast('恢复失败，请稍后重试', tone: AppToastTone.error);
     } finally {
       if (mounted) setState(() => _restoring = false);
     }
@@ -411,9 +411,9 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     );
   }
 
-  void _toast(String message) {
+  void _toast(String message, {AppToastTone tone = AppToastTone.info}) {
     if (!mounted) return;
-    showAppToast(context, message);
+    showAppToast(context, message, tone: tone);
   }
 
   @override
@@ -1285,12 +1285,12 @@ class _LocalManageSheetState extends ConsumerState<_LocalManageSheet> {
     setState(() => _busy = true);
     try {
       await _access.deleteBackup(item.name);
-      _toast('已删除');
+      _toast('已删除', tone: AppToastTone.success);
       await _load();
     } on StoragePermissionRequired {
       if (mounted) setState(() => _needPermission = true);
     } catch (_) {
-      _toast('删除失败，请稍后重试');
+      _toast('删除失败，请稍后重试', tone: AppToastTone.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1300,9 +1300,9 @@ class _LocalManageSheetState extends ConsumerState<_LocalManageSheet> {
     await _access.openStorageSettings();
   }
 
-  void _toast(String message) {
+  void _toast(String message, {AppToastTone tone = AppToastTone.info}) {
     if (!mounted) return;
-    showAppToast(context, message);
+    showAppToast(context, message, tone: tone);
   }
 
   @override
@@ -1495,9 +1495,9 @@ class _WebDavManageSheetState extends ConsumerState<_WebDavManageSheet> {
         ),
       );
     } on WebDavException catch (e) {
-      _toast(e.message);
+      _toast(e.message, tone: AppToastTone.error);
     } catch (_) {
-      _toast('下载失败，请稍后重试');
+      _toast('下载失败，请稍后重试', tone: AppToastTone.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1510,20 +1510,20 @@ class _WebDavManageSheetState extends ConsumerState<_WebDavManageSheet> {
     setState(() => _busy = true);
     try {
       await _api.delete(item);
-      _toast('已删除');
+      _toast('已删除', tone: AppToastTone.success);
       await _load();
     } on WebDavException catch (e) {
-      _toast(e.message);
+      _toast(e.message, tone: AppToastTone.error);
     } catch (_) {
-      _toast('删除失败，请稍后重试');
+      _toast('删除失败，请稍后重试', tone: AppToastTone.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  void _toast(String message) {
+  void _toast(String message, {AppToastTone tone = AppToastTone.info}) {
     if (!mounted) return;
-    showAppToast(context, message);
+    showAppToast(context, message, tone: tone);
   }
 
   @override
@@ -1691,9 +1691,9 @@ class _ServerManageSheetState extends ConsumerState<_ServerManageSheet> {
         ),
       );
     } on BackupApiException catch (e) {
-      _toast(e.message);
+      _toast(e.message, tone: AppToastTone.error);
     } catch (_) {
-      _toast('下载失败，请稍后重试');
+      _toast('下载失败，请稍后重试', tone: AppToastTone.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1706,20 +1706,20 @@ class _ServerManageSheetState extends ConsumerState<_ServerManageSheet> {
     setState(() => _busy = true);
     try {
       await ref.read(backupApiProvider).delete(item.id);
-      _toast('已删除');
+      _toast('已删除', tone: AppToastTone.success);
       await _load();
     } on BackupApiException catch (e) {
-      _toast(e.message);
+      _toast(e.message, tone: AppToastTone.error);
     } catch (_) {
-      _toast('删除失败，请稍后重试');
+      _toast('删除失败，请稍后重试', tone: AppToastTone.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  void _toast(String message) {
+  void _toast(String message, {AppToastTone tone = AppToastTone.info}) {
     if (!mounted) return;
-    showAppToast(context, message);
+    showAppToast(context, message, tone: tone);
   }
 
   @override
