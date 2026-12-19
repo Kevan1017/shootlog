@@ -180,24 +180,30 @@ class AccountPage extends ConsumerWidget {
           ),
           if (authenticated)
             Padding(
-              padding: const EdgeInsets.only(top: AppSpacing.md),
-              child: Center(
-                child: TextButton(
+              padding: const EdgeInsets.only(top: AppSpacing.lg),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
                   key: const Key('sign_out'),
                   onPressed: () =>
                       ref.read(authControllerProvider.notifier).signOut(),
-                  style: TextButton.styleFrom(
-                    foregroundColor: scheme.onSurfaceVariant,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.xxl,
-                      vertical: AppSpacing.sm,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: scheme.error,
+                    backgroundColor: scheme.surface,
+                    side: BorderSide(
+                      color: scheme.error.withValues(alpha: 0.35),
+                    ),
+                    minimumSize: const Size.fromHeight(46),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadius.button),
                     ),
                     textStyle: const TextStyle(
                       fontSize: 14,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  child: const Text('退出登录'),
+                  icon: const Icon(Icons.logout_rounded, size: 18),
+                  label: const Text('退出登录'),
                 ),
               ),
             ),
