@@ -1,31 +1,41 @@
 import 'package:flutter/material.dart';
 
 abstract final class AppColors {
-  static const lightBg = Color(0xFFF7F7F5);
+  static const lightBg = Color(0xFFF2F6F7);
   static const lightSurface = Color(0xFFFFFFFF);
-  static const lightInk = Color(0xFF17181C);
-  static const lightMuted = Color(0xFF8A8A8F);
-  static const lightBorder = Color(0xFFE8E6E3);
+  static const lightInk = Color(0xFF152329);
+  static const lightMuted = Color(0xFF6D8088);
+  static const lightBorder = Color(0xFFDCE7E9);
 
-  static const darkBg = Color(0xFF121316);
-  static const darkSurface = Color(0xFF1B1D22);
-  static const darkInk = Color(0xFFF2F0EA);
-  static const darkMuted = Color(0xFF8B8F98);
-  static const darkBorder = Color(0xFF2A2D34);
+  static const darkBg = Color(0xFF0D171A);
+  static const darkSurface = Color(0xFF14252A);
+  static const darkInk = Color(0xFFEAF2F2);
+  static const darkMuted = Color(0xFF8FA4A8);
+  static const darkBorder = Color(0xFF274046);
 
-  static const accent = Color(0xFF3B5BDB);
-  static const privateAccent = Color(0xFFB45309);
-  static const darkAccent = Color(0xFFF5B84B);
+  static const accent = Color(0xFF168D7B);
+  static const privateAccent = Color(0xFFD9624A);
+  static const success = Color(0xFF1F9D6B);
+  static const darkAccent = Color(0xFF4FD1B8);
+
+  /// 状态主卡渐变（2026-12-19 起调浅，避免深色压迫；白字与次级字保持可读）。
+  static const heroGradientStart = Color(0xFF357687);
+  static const heroGradientEnd = Color(0xFF285B6A);
+  static const heroShadow = Color(0x261A4750);
+  static const heroSecondary = Color(0xFFE5F3F4);
+  static const heroDivider = Color(0x2EFFFFFF);
+  static const heroChipBg = Color(0xFFDDF3EE);
+  static const heroChipFg = Color(0xFF1D3E4E);
 
   /// 待办分组状态色。
-  static const todoToday = Color(0xFFB7791F);
-  static const todoTodayDark = Color(0xFFF5B84B);
-  static const todoDone = Color(0xFF15803D);
-  static const todoDoneDark = Color(0xFF4ADE80);
+  static const todoToday = Color(0xFF168D7B);
+  static const todoTodayDark = Color(0xFF6AD7C6);
+  static const todoDone = success;
+  static const todoDoneDark = Color(0xFF63D6A2);
 
   /// 日历项目排期标记色。
-  static const projectMark = Color(0xFF6D28D9);
-  static const projectMarkDark = Color(0xFFC4B5FD);
+  static const projectMark = Color(0xFF8D7BCB);
+  static const projectMarkDark = Color(0xFFB8ABEA);
 }
 
 Color todoTodayColor(Brightness brightness) => brightness == Brightness.dark
@@ -68,7 +78,7 @@ abstract final class AppType {
 abstract final class AppShadows {
   static const soft = [
     BoxShadow(
-      color: Color(0x0A000000),
+      color: Color(0x100C2D33),
       blurRadius: 16,
       offset: Offset(0, 4),
     ),
@@ -76,7 +86,7 @@ abstract final class AppShadows {
 
   static const softDark = [
     BoxShadow(
-      color: Color(0x33000000),
+      color: Color(0x4D041216),
       blurRadius: 20,
       offset: Offset(0, 6),
     ),
@@ -121,23 +131,30 @@ ThemeData buildLightTheme() {
     seedColor: AppColors.accent,
     brightness: Brightness.light,
   ).copyWith(
-    primary: AppColors.lightInk,
+    primary: AppColors.accent,
     onPrimary: Colors.white,
-    primaryContainer: const Color(0xFFECECEA),
-    onPrimaryContainer: AppColors.lightInk,
-    secondary: AppColors.accent,
+    primaryContainer: const Color(0xFFDDF3EE),
+    onPrimaryContainer: const Color(0xFF12423C),
+    secondary: const Color(0xFF1D3E4E),
     onSecondary: Colors.white,
-    secondaryContainer: const Color(0xFFEEF2FF),
-    onSecondaryContainer: const Color(0xFF243A8F),
-    tertiary: AppColors.privateAccent,
+    secondaryContainer: const Color(0xFFE5F3F0),
+    onSecondaryContainer: const Color(0xFF1D3E4E),
+    tertiary: AppColors.success,
     onTertiary: Colors.white,
-    tertiaryContainer: const Color(0xFFFFF4E5),
-    onTertiaryContainer: const Color(0xFF7A3A05),
+    tertiaryContainer: const Color(0xFFDEF5E9),
+    onTertiaryContainer: const Color(0xFF0F4D32),
+    error: AppColors.privateAccent,
+    onError: Colors.white,
+    errorContainer: const Color(0xFFFBE9E4),
+    onErrorContainer: const Color(0xFF7E2B1D),
     surface: AppColors.lightSurface,
     onSurface: AppColors.lightInk,
     onSurfaceVariant: AppColors.lightMuted,
+    surfaceContainerHighest: const Color(0xFFEAF2F2),
     outline: AppColors.lightBorder,
-    outlineVariant: const Color(0xFFF0EEEB),
+    outlineVariant: const Color(0xFFEAF2F2),
+    inverseSurface: AppColors.lightInk,
+    onInverseSurface: AppColors.lightBg,
   );
 
   return _buildTheme(
@@ -153,22 +170,29 @@ ThemeData buildDarkTheme() {
     brightness: Brightness.dark,
   ).copyWith(
     primary: AppColors.darkAccent,
-    onPrimary: const Color(0xFF17181C),
-    primaryContainer: const Color(0xFF2B2519),
-    onPrimaryContainer: const Color(0xFFF5D9A0),
-    secondary: const Color(0xFF9DB2FF),
-    onSecondary: const Color(0xFF11151F),
-    secondaryContainer: const Color(0xFF232A3D),
-    onSecondaryContainer: const Color(0xFFCBD7FF),
-    tertiary: AppColors.darkAccent,
-    onTertiary: const Color(0xFF17181C),
-    tertiaryContainer: const Color(0xFF2B2519),
-    onTertiaryContainer: const Color(0xFFF5D9A0),
+    onPrimary: const Color(0xFF06231E),
+    primaryContainer: const Color(0xFF123D37),
+    onPrimaryContainer: const Color(0xFFBDEFE4),
+    secondary: const Color(0xFF9ADBD0),
+    onSecondary: const Color(0xFF0B2A2E),
+    secondaryContainer: const Color(0xFF183D3E),
+    onSecondaryContainer: const Color(0xFFBFEDE5),
+    tertiary: const Color(0xFF63D6A2),
+    onTertiary: const Color(0xFF062819),
+    tertiaryContainer: const Color(0xFF173D2D),
+    onTertiaryContainer: const Color(0xFFBDEFD4),
+    error: const Color(0xFFFF9A84),
+    onError: const Color(0xFF3D0E06),
+    errorContainer: const Color(0xFF47231C),
+    onErrorContainer: const Color(0xFFFFD9D0),
     surface: AppColors.darkSurface,
     onSurface: AppColors.darkInk,
     onSurfaceVariant: AppColors.darkMuted,
+    surfaceContainerHighest: const Color(0xFF213B40),
     outline: AppColors.darkBorder,
-    outlineVariant: const Color(0xFF262931),
+    outlineVariant: const Color(0xFF1F3338),
+    inverseSurface: const Color(0xFFE6F1F0),
+    onInverseSurface: const Color(0xFF12252A),
   );
 
   return _buildTheme(

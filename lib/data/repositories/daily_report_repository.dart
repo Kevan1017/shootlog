@@ -66,4 +66,14 @@ class DailyReportRepository {
       (_db.delete(_db.dailyReports)
             ..where((t) => t.date.equals(dayOf(date))))
           .go();
+
+  Future<int> restore(DailyReport report) => _db.into(_db.dailyReports).insert(
+    DailyReportsCompanion.insert(
+      id: Value(report.id),
+      date: report.date,
+      title: report.title,
+      content: Value(report.content),
+      createdAt: Value(report.createdAt),
+    ),
+  );
 }

@@ -69,6 +69,17 @@ class TodoActions {
     await _repository.delete(todo.id);
   }
 
+  Future<void> restore(Todo todo) async {
+    await _repository.restore(todo);
+    if (!todo.done) {
+      await _reminder.schedule((
+        id: todo.id,
+        title: todo.title,
+        dueDate: todo.dueDate,
+      ));
+    }
+  }
+
   Future<int> resync() async {
     final todos = await _repository.getAll();
     return _reminder.resync([

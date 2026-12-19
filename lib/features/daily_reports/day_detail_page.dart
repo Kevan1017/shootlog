@@ -6,6 +6,7 @@ import '../../core/format.dart';
 import '../../core/widgets/app_confirm_sheet.dart';
 import '../../core/widgets/app_loading.dart';
 import '../../core/widgets/app_save_bar.dart';
+import '../../core/widgets/app_toast.dart';
 import '../../data/repositories/repository_providers.dart';
 import '../ai/ai_providers.dart';
 import '../ai/ai_report_service.dart';
@@ -95,15 +96,28 @@ class _DayDetailPageState extends ConsumerState<DayDetailPage> {
     final confirmed = await showAppConfirmSheet(
       context,
       title: '删除当天日志',
-      message: '删除这天的标题与内容？加班记录不受影响，删除后不可恢复。',
+      message: '删除这天的标题与内容？加班记录不受影响，5 秒内可在底部点击撤销恢复。',
       confirmLabel: '删除',
       destructive: true,
       icon: Icons.delete_outline,
       confirmKey: const Key('confirm_delete_daily'),
     );
     if (!confirmed || !mounted) return;
-    await ref.read(dailyReportRepositoryProvider).deleteByDate(_date);
-    if (mounted) Navigator.of(context).pop();
+    final repository = ref.read(dailyReportRepositoryProvider);
+    final report = await repository.findByDate(_date);
+    if (report == null) {
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
+    await repository.deleteByDate(_date);
+    if (!mounted) return;
+    showAppToast(
+      context,
+      '已删除当天日志',
+      actionLabel: '撤销',
+      onAction: () => repository.restore(report),
+    );
+    Navigator.of(context).pop();
   }
 
   Future<void> _save() async {

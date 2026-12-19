@@ -5,6 +5,7 @@ import '../../core/database/database.dart';
 import '../../core/format.dart';
 import '../../core/widgets/app_confirm_sheet.dart';
 import '../../core/widgets/app_form_sheet.dart';
+import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/choice_pill.dart';
 import '../../core/widgets/date_time_picker_sheet.dart';
 import '../../core/widgets/option_row.dart';
@@ -125,15 +126,24 @@ class _TodoFormSheetState extends ConsumerState<TodoFormSheet> {
     final confirmed = await showAppConfirmSheet(
       context,
       title: '删除待办',
-      message: '删除这条待办？删除后不可恢复。',
+      message: '删除这条待办？5 秒内可在底部点击撤销恢复。',
       confirmLabel: '删除',
       destructive: true,
       icon: Icons.delete_outline,
       confirmKey: const Key('confirm_delete_todo'),
     );
     if (!confirmed || !mounted) return;
-    await ref.read(todoActionsProvider).delete(widget.todo!);
-    if (mounted) Navigator.of(context).pop();
+    final todo = widget.todo!;
+    final actions = ref.read(todoActionsProvider);
+    await actions.delete(todo);
+    if (!mounted) return;
+    showAppToast(
+      context,
+      '已删除这条待办',
+      actionLabel: '撤销',
+      onAction: () => actions.restore(todo),
+    );
+    Navigator.of(context).pop();
   }
 
   @override

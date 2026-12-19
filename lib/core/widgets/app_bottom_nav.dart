@@ -85,6 +85,8 @@ class AppBottomNav extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           key: item.itemKey,
+          splashFactory: NoSplash.splashFactory,
+          highlightColor: Colors.transparent,
           borderRadius: BorderRadius.only(
             topLeft: Radius.circular(leftRadius),
             bottomLeft: Radius.circular(leftRadius),

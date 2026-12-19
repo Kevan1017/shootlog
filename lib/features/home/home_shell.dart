@@ -67,8 +67,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     _select(index);
   }
 
+  void _dismissKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
   void _select(int index) {
     if (index == _index || index < 0 || index >= 4) return;
+    _dismissKeyboard();
     final distance = (index - _index).abs();
     setState(() => _index = index);
     // 只有相邻页滑动过渡；跨页直接切换，避免一路滑过中间页面。
@@ -90,6 +95,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         controller: _pages,
         onPageChanged: (index) {
           if (!mounted) return;
+          _dismissKeyboard();
           setState(() => _index = index);
         },
         children: const [

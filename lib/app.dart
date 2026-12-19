@@ -8,6 +8,8 @@ import 'core/theme.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/backup/auto_backup_controller.dart';
 import 'features/backup/auto_backup_scheduler.dart';
+import 'features/backup/backup_providers.dart';
+import 'features/data_overview/data_overview_providers.dart';
 import 'features/home/home_shell.dart';
 
 class ShootLogApp extends ConsumerStatefulWidget {
@@ -27,7 +29,10 @@ class _ShootLogAppState extends ConsumerState<ShootLogApp>
     WidgetsBinding.instance.addObserver(this);
     // 只在前台触发：国产系统会强停后台进程，退后台传一半会留下半包。
     _timer = Timer.periodic(autoBackupMinInterval, (_) => _autoBackup());
-    WidgetsBinding.instance.addPostFrameCallback((_) => _autoBackup());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _autoBackup();
+      _dailySnapshot();
+    });
   }
 
   @override
@@ -39,7 +44,25 @@ class _ShootLogAppState extends ConsumerState<ShootLogApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _autoBackup();
+    if (state == AppLifecycleState.resumed) {
+      _autoBackup();
+      _dailySnapshot();
+    }
+  }
+
+  Future<void> _dailySnapshot() async {
+    try {
+      final saved = await ref
+          .read(dailySnapshotServiceProvider)
+          .runIfNeeded();
+      if (saved) {
+        unawaited(
+          ref.read(dataMetaProvider.notifier).recordBackup(DateTime.now()),
+        );
+      }
+    } catch (_) {
+      // 每日快照失败不影响启动与本地使用。
+    }
   }
 
   Future<void> _autoBackup() async {

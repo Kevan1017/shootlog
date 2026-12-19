@@ -7,8 +7,8 @@ import '../../core/database/database.dart';
 import '../../core/format.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_empty_state.dart';
-import '../../core/widgets/app_form_sheet.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/export_name_sheet.dart';
 import '../work_logs/cross_night.dart';
 import '../work_logs/work_log_providers.dart';
 import '../work_logs/work_segment_rows.dart';
@@ -49,7 +49,7 @@ class _DailyReportListPageState extends ConsumerState<DailyReportListPage> {
     final name = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _ExportNameSheet(initial: group.label),
+      builder: (_) => ExportNameSheet(initial: group.label),
     );
     if (name == null || !mounted) return;
 
@@ -416,55 +416,3 @@ class _EmptyLogs extends StatelessWidget {
   }
 }
 
-class _ExportNameSheet extends StatefulWidget {
-  const _ExportNameSheet({required this.initial});
-
-  final String initial;
-
-  @override
-  State<_ExportNameSheet> createState() => _ExportNameSheetState();
-}
-
-class _ExportNameSheetState extends State<_ExportNameSheet> {
-  late final _controller = TextEditingController(text: widget.initial);
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final value = _controller.text.trim();
-    if (value.isEmpty) {
-      setState(() => _error = '请输入文档名称');
-      return;
-    }
-    Navigator.of(context).pop(value);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AppFormSheet(
-      title: '导出 Word',
-      onSave: _submit,
-      saving: false,
-      error: _error,
-      saveKey: const Key('export_confirm'),
-      saveLabel: '导出',
-      children: [
-        TextField(
-          key: const Key('export_name'),
-          controller: _controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: '文档名称',
-            suffixText: '.docx',
-          ),
-          onSubmitted: (_) => _submit(),
-        ),
-      ],
-    );
-  }
-}

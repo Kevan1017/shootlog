@@ -8,7 +8,9 @@ import '../../core/theme.dart';
 
 const _weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'];
 
-const _todoDotColor = Color(0xFF0F766E);
+Color _todoDotColor(Brightness brightness) => brightness == Brightness.dark
+    ? const Color(0xFF6AD7C6)
+    : const Color(0xFF168D7B);
 
 class DailyCalendar extends StatefulWidget {
   const DailyCalendar({
@@ -151,7 +153,11 @@ class _DailyCalendarState extends State<DailyCalendar> {
                     const SizedBox(width: 6),
                     _legendDot(context, scheme.tertiary, '加班'),
                     const SizedBox(width: 6),
-                    _legendDot(context, _todoDotColor, '待办'),
+                    _legendDot(
+                      context,
+                      _todoDotColor(Theme.of(context).brightness),
+                      '待办',
+                    ),
                     const SizedBox(width: 6),
                     _legendBar(
                       context,
@@ -269,7 +275,10 @@ class _DailyCalendarState extends State<DailyCalendar> {
       if (hasHours)
         _dot(scheme.tertiary, ValueKey('mark_hours_${formatDate(day)}')),
       if (hasTodo)
-        _dot(_todoDotColor, ValueKey('mark_todo_${formatDate(day)}')),
+        _dot(
+          _todoDotColor(Theme.of(context).brightness),
+          ValueKey('mark_todo_${formatDate(day)}'),
+        ),
       if (hasProject)
         _projectBar(
           ValueKey('mark_project_${formatDate(day)}'),

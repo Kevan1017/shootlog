@@ -29,6 +29,35 @@ Uint8List buildDailyLogDocx({required List<DailyReport> reports}) {
     }
   }
 
+  return _encodeDocument(body.toString());
+}
+
+/// 把可编辑的周期摘要导出为 docx：首行作为标题加粗，其余按行分段。
+Uint8List buildSummaryDocx({required String content}) {
+  final lines = content.replaceAll('\r\n', '\n').split('\n');
+  final body = StringBuffer();
+  var titleWritten = false;
+  for (final line in lines) {
+    final trimmed = line.trim();
+    if (trimmed.isEmpty) {
+      body.write(_paragraph('', spaceAfter: 0));
+      continue;
+    }
+    final isTitle = !titleWritten;
+    if (isTitle) titleWritten = true;
+    body.write(
+      _paragraph(
+        line,
+        bold: isTitle,
+        size: isTitle ? 30 : 22,
+        spaceAfter: 60,
+      ),
+    );
+  }
+  return _encodeDocument(body.toString());
+}
+
+Uint8List _encodeDocument(String body) {
   final document =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       '<w:document xmlns:w="$_wordNamespace"><w:body>$body'

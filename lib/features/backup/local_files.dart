@@ -31,6 +31,15 @@ abstract class LocalFileAccess {
   /// 未授权时抛 [StoragePermissionRequired]。
   Future<bool> save({required String filename, required List<int> bytes});
 
+  /// 是否具备直接写入「拾光」文件夹的条件（Android 11+ 且已授权）。
+  Future<bool> hasFolderAccess();
+
+  /// 静默保存每日快照；不弹系统保存框，不具备条件或失败时返回 false。
+  Future<bool> saveSnapshot({
+    required String filename,
+    required List<int> bytes,
+  });
+
   /// 打开系统的「所有文件访问权限」设置页。
   Future<void> openStorageSettings();
 
@@ -72,6 +81,29 @@ class SystemLocalFileAccess implements LocalFileAccess {
     );
     if (uri != null) await _pruneLocal();
     return uri != null;
+  }
+
+  @override
+  Future<bool> hasFolderAccess() async {
+    try {
+      return await _channel.invokeMethod<bool>('hasFolderAccess') ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> saveSnapshot({
+    required String filename,
+    required List<int> bytes,
+  }) async {
+    try {
+      return await _saveToFolder(filename, bytes);
+    } catch (_) {
+      return false;
+    }
   }
 
   /// 原生直接写入内部存储「拾光」文件夹；

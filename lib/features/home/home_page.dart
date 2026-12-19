@@ -10,20 +10,27 @@ import '../../core/labels.dart';
 import '../../core/space_color.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_form_sheet.dart';
+import '../../core/widgets/app_toast.dart';
+import '../backup/backup_page.dart';
 import '../daily_reports/daily_calendar.dart';
 import '../daily_reports/day_detail_page.dart';
 import '../daily_reports/daily_report_list_page.dart';
 import '../daily_reports/daily_report_providers.dart';
+import '../data_overview/data_overview_providers.dart';
 import '../income_records/income_record_providers.dart';
 import '../projects/project_detail_page.dart';
 import '../projects/project_providers.dart';
 import '../projects/project_schedule.dart';
 import '../search/search_page.dart';
 import '../spaces/space_providers.dart';
+import '../stats/stats_page.dart';
 import '../todos/todo_providers.dart';
 import '../work_logs/cross_night.dart';
 import '../work_logs/work_log_providers.dart';
 import '../work_logs/work_segment_rows.dart';
+import 'home_overview.dart';
+import 'home_overview_providers.dart';
 import 'home_shortcuts.dart';
 
 class HomePage extends ConsumerStatefulWidget {
@@ -80,6 +87,28 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 
   void _openTodosTab() => shellTabRequest.value = 2;
+
+  void _openBackupPage() => Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => const BackupPage()),
+  );
+
+  Future<void> _openOverviewSettings() async {
+    final current =
+        ref.read(overviewMetricsProvider).value ?? defaultOverviewMetrics;
+    final selected = await showModalBottomSheet<List<OverviewMetric>>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _OverviewCustomizeSheet(initial: current),
+    );
+    if (selected == null || !mounted) return;
+    try {
+      await ref.read(overviewMetricsProvider.notifier).save(selected);
+    } catch (_) {
+      if (mounted) {
+        showAppToast(context, '保存失败，请稍后重试', tone: AppToastTone.error);
+      }
+    }
+  }
 
   void _handleMonthChanged(DateTime month) {
     if (!mounted) return;
@@ -154,6 +183,75 @@ class _HomePageState extends ConsumerState<HomePage> {
     final todayTodoCount = todos
         .where((todo) => !todo.done && dayOf(todo.dueDate) == today)
         .length;
+    final weekStart = DateTime(
+      today.year,
+      today.month,
+      today.day - (today.weekday - 1),
+    );
+    final weekEnd = DateTime(
+      weekStart.year,
+      weekStart.month,
+      weekStart.day + 7,
+    );
+    final weekMinutes = logs
+        .where((log) {
+          final day = dayOf(log.date);
+          return !day.isBefore(weekStart) && day.isBefore(weekEnd);
+        })
+        .fold(0, (sum, log) => sum + log.minutes);
+    final unsubmittedLogCount = logs
+        .where((log) => !log.dingtalkSubmitted)
+        .length;
+    final overviewMetrics =
+        ref.watch(overviewMetricsProvider).value ?? defaultOverviewMetrics;
+    final lastBackupAt = ref.watch(lastBackupAtProvider);
+    final overviewItems = <OverviewMetric, _OverviewItem>{
+      OverviewMetric.monthWork: _OverviewItem(
+        key: const Key('home_stat_work'),
+        value: formatHours(monthMinutes),
+        label: OverviewMetric.monthWork.label,
+        onTap: () => _openProjectSection(0),
+      ),
+      OverviewMetric.monthIncome: _OverviewItem(
+        key: const Key('home_stat_income'),
+        value: formatYuanCompact(monthIncome),
+        label: OverviewMetric.monthIncome.label,
+        onTap: () => _openProjectSection(1),
+      ),
+      OverviewMetric.unreceived: _OverviewItem(
+        key: const Key('home_stat_unreceived'),
+        value: formatYuanCompact(unreceivedAmount),
+        label: OverviewMetric.unreceived.label,
+        valueColor: unreceivedAmount > 0 ? scheme.error : null,
+        onTap: _openUnreceivedIncomes,
+      ),
+      OverviewMetric.todayTodos: _OverviewItem(
+        key: const Key('home_stat_todos'),
+        value: '$todayTodoCount 条',
+        label: OverviewMetric.todayTodos.label,
+        valueColor: todayTodoCount > 0 ? scheme.tertiary : null,
+        onTap: _openTodosTab,
+      ),
+      OverviewMetric.unsubmittedWork: _OverviewItem(
+        key: const Key('home_stat_unsubmitted'),
+        value: '$unsubmittedLogCount 条',
+        label: OverviewMetric.unsubmittedWork.label,
+        valueColor: unsubmittedLogCount > 0 ? scheme.error : null,
+        onTap: () => _openProjectSection(0),
+      ),
+      OverviewMetric.weekWork: _OverviewItem(
+        key: const Key('home_stat_week_work'),
+        value: formatHours(weekMinutes),
+        label: OverviewMetric.weekWork.label,
+        onTap: () => _openProjectSection(0),
+      ),
+      OverviewMetric.lastBackup: _OverviewItem(
+        key: const Key('home_stat_last_backup'),
+        value: formatOverviewBackupTime(lastBackupAt),
+        label: OverviewMetric.lastBackup.label,
+        onTap: _openBackupPage,
+      ),
+    };
 
     ({String summary, String? detail}) summaryFor(DateTime month) {
       final monthReports = reports.where(
@@ -215,6 +313,14 @@ class _HomePageState extends ConsumerState<HomePage> {
       appBar: AppBar(
         title: const Text('首页'),
         actions: [
+          IconButton(
+            key: const Key('open_stats'),
+            tooltip: '统计',
+            icon: const Icon(Icons.insights_outlined),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute<void>(builder: (_) => const StatsPage())),
+          ),
           IconButton(
             key: const Key('open_search'),
             tooltip: '搜索',
@@ -316,14 +422,10 @@ class _HomePageState extends ConsumerState<HomePage> {
           ),
           const SizedBox(height: AppSpacing.lg),
           _OverviewStrip(
-            minutes: monthMinutes,
-            income: monthIncome,
-            unreceived: unreceivedAmount,
-            todoCount: todayTodoCount,
-            onOpenWork: () => _openProjectSection(0),
-            onOpenIncome: () => _openProjectSection(1),
-            onOpenUnreceived: _openUnreceivedIncomes,
-            onOpenTodos: _openTodosTab,
+            items: [
+              for (final metric in overviewMetrics) overviewItems[metric]!,
+            ],
+            onCustomize: _openOverviewSettings,
           ),
           const SizedBox(height: AppSpacing.lg),
           _SelectedDayCard(
@@ -342,26 +444,27 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 }
 
-class _OverviewStrip extends StatelessWidget {
-  const _OverviewStrip({
-    required this.minutes,
-    required this.income,
-    required this.unreceived,
-    required this.todoCount,
-    required this.onOpenWork,
-    required this.onOpenIncome,
-    required this.onOpenUnreceived,
-    required this.onOpenTodos,
+class _OverviewItem {
+  const _OverviewItem({
+    required this.key,
+    required this.value,
+    required this.label,
+    required this.onTap,
+    this.valueColor,
   });
 
-  final int minutes;
-  final int income;
-  final int unreceived;
-  final int todoCount;
-  final VoidCallback onOpenWork;
-  final VoidCallback onOpenIncome;
-  final VoidCallback onOpenUnreceived;
-  final VoidCallback onOpenTodos;
+  final Key key;
+  final String value;
+  final String label;
+  final VoidCallback onTap;
+  final Color? valueColor;
+}
+
+class _OverviewStrip extends StatelessWidget {
+  const _OverviewStrip({required this.items, required this.onCustomize});
+
+  final List<_OverviewItem> items;
+  final VoidCallback onCustomize;
 
   @override
   Widget build(BuildContext context) {
@@ -369,43 +472,183 @@ class _OverviewStrip extends StatelessWidget {
     final divider = Container(width: 1, height: 30, color: scheme.outline);
 
     return AppCard(
-      padding: const EdgeInsets.symmetric(
-        vertical: AppSpacing.md,
-        horizontal: AppSpacing.xs,
-      ),
-      child: Row(
+      padding: EdgeInsets.zero,
+      child: Column(
         children: [
-          _StatCell(
-            key: const Key('home_stat_work'),
-            value: formatHours(minutes),
-            label: '本月加班',
-            onTap: onOpenWork,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 8, 6),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    '本月概览',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                InkWell(
+                  key: const Key('home_overview_customize'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: onCustomize,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.tune,
+                          size: 14,
+                          color: scheme.secondary,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '自定义',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: scheme.secondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          divider,
-          _StatCell(
-            key: const Key('home_stat_income'),
-            value: formatYuanCompact(income),
-            label: '本月收入',
-            onTap: onOpenIncome,
+          Divider(
+            height: 1,
+            thickness: 1,
+            indent: 14,
+            endIndent: 14,
+            color: scheme.outlineVariant,
           ),
-          divider,
-          _StatCell(
-            key: const Key('home_stat_unreceived'),
-            value: formatYuanCompact(unreceived),
-            label: '未结款',
-            valueColor: unreceived > 0 ? scheme.error : null,
-            onTap: onOpenUnreceived,
-          ),
-          divider,
-          _StatCell(
-            key: const Key('home_stat_todos'),
-            value: '$todoCount 条',
-            label: '今日待办',
-            valueColor: todoCount > 0 ? scheme.tertiary : null,
-            onTap: onOpenTodos,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
+            child: Row(
+              children: [
+                for (var i = 0; i < items.length; i++) ...[
+                  if (i > 0) divider,
+                  _StatCell(
+                    key: items[i].key,
+                    value: items[i].value,
+                    label: items[i].label,
+                    onTap: items[i].onTap,
+                    valueColor: items[i].valueColor,
+                  ),
+                ],
+              ],
+            ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _OverviewCustomizeSheet extends StatefulWidget {
+  const _OverviewCustomizeSheet({required this.initial});
+
+  final List<OverviewMetric> initial;
+
+  @override
+  State<_OverviewCustomizeSheet> createState() =>
+      _OverviewCustomizeSheetState();
+}
+
+class _OverviewCustomizeSheetState extends State<_OverviewCustomizeSheet> {
+  late List<OverviewMetric> _selected = List.of(widget.initial);
+  String? _error;
+
+  void _toggle(OverviewMetric metric) {
+    setState(() {
+      _error = null;
+      if (_selected.contains(metric)) {
+        _selected.remove(metric);
+      } else if (_selected.length >= defaultOverviewMetrics.length) {
+        _error = '最多选择 4 项，请先取消一项';
+      } else {
+        _selected.add(metric);
+      }
+    });
+  }
+
+  void _reset() {
+    setState(() {
+      _selected = List.of(defaultOverviewMetrics);
+      _error = null;
+    });
+  }
+
+  void _save() {
+    if (_selected.length != defaultOverviewMetrics.length) {
+      setState(() => _error = '请选择 4 项');
+      return;
+    }
+    Navigator.of(context).pop(List.of(_selected));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return AppFormSheet(
+      title: '自定义概览',
+      onSave: _save,
+      saving: false,
+      error: _error,
+      saveKey: const Key('overview_save'),
+      footer: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: TextButton(
+          key: const Key('overview_reset'),
+          onPressed: _reset,
+          child: const Text('恢复默认'),
+        ),
+      ),
+      children: [
+        Text(
+          '选择 4 项显示在首页概览条，按选择顺序排列。',
+          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 8),
+        for (final metric in OverviewMetric.values) ...[
+          InkWell(
+            key: Key('overview_option_${metric.name}'),
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => _toggle(metric),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      metric.label,
+                      style: const TextStyle(fontSize: 14.5),
+                    ),
+                  ),
+                  Icon(
+                    _selected.contains(metric)
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked,
+                    size: 20,
+                    color: _selected.contains(metric)
+                        ? scheme.primary
+                        : scheme.outline,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (metric != OverviewMetric.values.last)
+            Divider(height: 1, color: scheme.outlineVariant),
+        ],
+      ],
     );
   }
 }
@@ -433,7 +676,7 @@ class _StatCell extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(vertical: 3),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

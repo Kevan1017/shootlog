@@ -177,7 +177,7 @@ class _AppToastState extends State<_AppToast> {
                         ? AppShadows.softDark
                         : const [
                             BoxShadow(
-                              color: Color(0x1A000000),
+                              color: Color(0x1A0C2D33),
                               blurRadius: 24,
                               offset: Offset(0, 8),
                             ),

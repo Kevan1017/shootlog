@@ -9,6 +9,7 @@ import 'auto_backup_settings.dart';
 import 'backup_api.dart';
 import 'backup_retention.dart';
 import 'backup_service.dart';
+import 'daily_snapshot.dart';
 import 'local_files.dart';
 import 'restore_service.dart';
 import 'webdav_api.dart';
@@ -48,6 +49,15 @@ final autoBackupSettingsStoreProvider = Provider<AutoBackupSettingsStore>(
 final autoBackupFingerprintProvider = Provider<AutoBackupFingerprint>(
   (ref) => AutoBackupFingerprint(ref.watch(databaseProvider)),
 );
+
+final dailySnapshotServiceProvider = Provider<DailySnapshotService>((ref) {
+  final runner = ref.watch(autoBackupRunnerProvider);
+  return DailySnapshotService(
+    backupService: ref.watch(backupServiceProvider),
+    fileAccess: ref.watch(localFileAccessProvider),
+    lock: (action) => runner.runExclusive<void>(action),
+  );
+});
 
 final autoBackupRunnerProvider = Provider<AutoBackupRunner>((ref) {
   final service = ref.watch(backupServiceProvider);

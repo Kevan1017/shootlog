@@ -4,18 +4,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/database/database.dart';
 import '../../core/database/enums.dart';
 import '../../core/format.dart';
+import '../../core/labels.dart';
 import '../../core/space_color.dart';
 import '../../core/space_kind_icon.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_empty_state.dart';
 import '../../core/widgets/app_loading.dart';
+import '../../core/widgets/app_menu_sheet.dart';
+import '../../core/widgets/choice_pill.dart';
 import '../../core/widgets/space_tag.dart';
 import '../../core/widgets/tap_card.dart';
+import '../income_records/income_record_providers.dart';
 import '../spaces/space_providers.dart';
 import '../work_logs/work_log_providers.dart';
 import '../work_logs/work_log_summary.dart';
 import 'project_detail_page.dart';
+import 'project_list_sort.dart';
 import 'project_providers.dart';
 
 class ProjectListView extends ConsumerStatefulWidget {
@@ -33,8 +38,43 @@ class ProjectListView extends ConsumerStatefulWidget {
 }
 
 class _ProjectListViewState extends ConsumerState<ProjectListView> {
+  final _searchController = TextEditingController();
   bool _showCompleted = false;
   bool _showArchived = false;
+  ProjectStatus? _statusFilter;
+  ProjectSort _sort = ProjectSort.startDate;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openSortMenu() async {
+    final picked = await showAppMenuSheet<ProjectSort>(
+      context,
+      title: '项目排序',
+      items: [
+        for (final sort in ProjectSort.values)
+          AppMenuItem<ProjectSort>(
+            value: sort,
+            label: sort.label,
+            icon: switch (sort) {
+              ProjectSort.recentActivity => Icons.history,
+              ProjectSort.startDate => Icons.event_outlined,
+              ProjectSort.contractAmount => Icons.payments_outlined,
+            },
+            key: ValueKey('project_sort_${sort.key}'),
+          ),
+      ],
+    );
+    if (picked != null && mounted) setState(() => _sort = picked);
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -42,11 +82,28 @@ class _ProjectListViewState extends ConsumerState<ProjectListView> {
     final projectsAsync = ref.watch(projectListProvider);
     final spaces = ref.watch(spaceListProvider).value ?? const <Space>[];
     final logs = ref.watch(allWorkLogsProvider).value ?? const <WorkLog>[];
+    final incomes =
+        ref.watch(allIncomeRecordsProvider).value ?? const <IncomeRecord>[];
     final projects = projectsAsync.value ?? const <Project>[];
     final spaceById = {for (final space in spaces) space.id: space};
-    final visible = widget.spaceFilter == null
-        ? projects
-        : projects.where((p) => p.spaceId == widget.spaceFilter).toList();
+    final query = _searchController.text.trim().toLowerCase();
+
+    final visible = <Project>[];
+    for (final project in projects) {
+      if (widget.spaceFilter != null &&
+          project.spaceId != widget.spaceFilter) {
+        continue;
+      }
+      if (_statusFilter != null && project.status != _statusFilter) continue;
+      if (query.isNotEmpty &&
+          !(project.name.toLowerCase().contains(query) ||
+              (project.clientName?.toLowerCase().contains(query) ?? false))) {
+        continue;
+      }
+      visible.add(project);
+    }
+
+    final lastActivity = projectLastActivity(projects, logs, incomes);
     final active = <Project>[];
     final completed = <Project>[];
     final archived = <Project>[];
@@ -61,12 +118,22 @@ class _ProjectListViewState extends ConsumerState<ProjectListView> {
       }
     }
     for (final group in [active, completed, archived]) {
-      group.sort(_byStartThenCreated);
+      group.sort(
+        (a, b) => compareProjects(
+          a,
+          b,
+          sort: _sort,
+          lastActivity: lastActivity,
+        ),
+      );
     }
 
     if (projectsAsync.isLoading && projectsAsync.value == null) {
       return const Center(child: AppSpinner(size: 22));
     }
+
+    final forceExpand = query.isNotEmpty || _statusFilter != null;
+    final hasCondition = query.isNotEmpty || _statusFilter != null;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -80,7 +147,70 @@ class _ProjectListViewState extends ConsumerState<ProjectListView> {
           minutes: minutesInMonth(logs, DateTime.now()),
           projectCount: projects.length,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('project_search'),
+                controller: _searchController,
+                onChanged: (_) => setState(() {}),
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: '搜索项目名或客户',
+                  isDense: true,
+                  prefixIcon: const Icon(Icons.search, size: 19),
+                  prefixIconConstraints: const BoxConstraints(minWidth: 38),
+                  suffixIcon: query.isEmpty
+                      ? null
+                      : IconButton(
+                          key: const Key('project_search_clear'),
+                          tooltip: '清除',
+                          icon: const Icon(Icons.cancel, size: 17),
+                          onPressed: _clearSearch,
+                        ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    vertical: 10,
+                    horizontal: 4,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              key: const Key('project_sort_button'),
+              onPressed: _openSortMenu,
+              icon: const Icon(Icons.swap_vert, size: 17),
+              label: Text(_sort.label, style: const TextStyle(fontSize: 12)),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 42),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ChoicePill(
+              key: const Key('project_status_all'),
+              label: '全部',
+              selected: _statusFilter == null,
+              onTap: () => setState(() => _statusFilter = null),
+            ),
+            for (final status in ProjectStatus.values)
+              ChoicePill(
+                key: ValueKey('project_status_${_statusKey(status)}'),
+                label: projectStatusLabel(status),
+                selected: _statusFilter == status,
+                onTap: () => setState(() => _statusFilter = status),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -107,8 +237,16 @@ class _ProjectListViewState extends ConsumerState<ProjectListView> {
           AppEmptyState(
             topPadding: 56,
             icon: Icons.movie_filter_outlined,
-            title: projects.isNotEmpty ? '当前空间下没有项目' : '还没有项目',
-            hint: projects.isEmpty ? '点右下角「新建项目」开始记录' : null,
+            title: projects.isEmpty
+                ? '还没有项目'
+                : hasCondition
+                ? '没有符合条件的项目'
+                : '当前空间下没有项目',
+            hint: projects.isEmpty
+                ? '点右下角「新建项目」开始记录'
+                : hasCondition
+                ? '换个关键词或筛选条件试试'
+                : null,
           )
         else ...[
           if (active.isNotEmpty) ...[
@@ -124,10 +262,12 @@ class _ProjectListViewState extends ConsumerState<ProjectListView> {
               '已完成',
               completed.length,
               key: const Key('project_group_completed'),
-              onTap: () => setState(() => _showCompleted = !_showCompleted),
-              trailing: _chevron(_showCompleted),
+              onTap: forceExpand
+                  ? null
+                  : () => setState(() => _showCompleted = !_showCompleted),
+              trailing: forceExpand ? null : _chevron(_showCompleted),
             ),
-            if (_showCompleted) ...[
+            if (forceExpand || _showCompleted) ...[
               const SizedBox(height: AppSpacing.sm),
               ..._cards(completed, spaceById),
             ],
@@ -137,10 +277,12 @@ class _ProjectListViewState extends ConsumerState<ProjectListView> {
               '已归档',
               archived.length,
               key: const Key('project_group_archived'),
-              onTap: () => setState(() => _showArchived = !_showArchived),
-              trailing: _chevron(_showArchived),
+              onTap: forceExpand
+                  ? null
+                  : () => setState(() => _showArchived = !_showArchived),
+              trailing: forceExpand ? null : _chevron(_showArchived),
             ),
-            if (_showArchived) ...[
+            if (forceExpand || _showArchived) ...[
               const SizedBox(height: AppSpacing.sm),
               ..._cards(archived, spaceById),
             ],
@@ -150,19 +292,11 @@ class _ProjectListViewState extends ConsumerState<ProjectListView> {
     );
   }
 
-  int _byStartThenCreated(Project a, Project b) {
-    final aStart = a.startDate;
-    final bStart = b.startDate;
-    if (aStart != null && bStart != null) {
-      final byStart = bStart.compareTo(aStart);
-      if (byStart != 0) return byStart;
-    } else if (aStart != null) {
-      return -1;
-    } else if (bStart != null) {
-      return 1;
-    }
-    return b.createdAt.compareTo(a.createdAt);
-  }
+  static String _statusKey(ProjectStatus status) => switch (status) {
+    ProjectStatus.active => 'active',
+    ProjectStatus.completed => 'completed',
+    ProjectStatus.archived => 'archived',
+  };
 
   List<Widget> _cards(List<Project> projects, Map<int, Space> spaceById) =>
       projects

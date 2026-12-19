@@ -16,6 +16,12 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "top.lrevan.shootlog/storage")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "hasFolderAccess" -> {
+                        result.success(
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                                hasAllFilesAccess(),
+                        )
+                    }
                     "saveToFolder" -> {
                         val filename = call.argument<String>("filename")
                         val bytes = call.argument<ByteArray>("bytes")
@@ -79,6 +85,47 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "top.lrevan.shootlog/install")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "availableBytes" -> {
+                        val path = call.argument<String>("path")
+                        if (path == null) {
+                            result.error("invalid_args", "path missing", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            result.success(AppInstaller.availableBytes(File(path)))
+                        } catch (e: Exception) {
+                            result.error("invalid_args", e.message, null)
+                        }
+                    }
+                    "canInstallApk" -> {
+                        result.success(AppInstaller.canInstallApk(this))
+                    }
+                    "openInstallPermissionSettings" -> {
+                        result.success(AppInstaller.openInstallPermissionSettings(this))
+                    }
+                    "installApk" -> {
+                        val path = call.argument<String>("path")
+                        val expectedPackageName =
+                            call.argument<String>("expectedPackageName")
+                        if (path == null || expectedPackageName == null) {
+                            result.error("invalid_args", "path or package missing", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            AppInstaller.installApk(this, File(path), expectedPackageName)
+                            result.success(null)
+                        } catch (e: InstallerException) {
+                            result.error(e.code, e.message, null)
+                        } catch (e: Exception) {
+                            result.error("install_failed", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     private fun hasAllFilesAccess(): Boolean =
@@ -121,7 +168,9 @@ class MainActivity : FlutterActivity() {
 
     private fun isBackupName(name: String): Boolean =
         name.endsWith(".zip") &&
-            (name.startsWith("shootlog-") || name.startsWith("pre-restore-")) &&
+            (name.startsWith("shootlog-") ||
+                name.startsWith("pre-restore-") ||
+                name.startsWith("snapshot-")) &&
             !name.contains('/') && !name.contains('\\') && !name.startsWith(".")
 
     // Android 10 及以下存不了「拾光」，列表直接返回空。

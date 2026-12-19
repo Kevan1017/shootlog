@@ -10,6 +10,7 @@ class AppUpdate {
     required this.notes,
     required this.downloadUrl,
     required this.sizeBytes,
+    this.sha256,
   });
 
   /// 去掉 v 前缀的版本号，如 1.0.2。
@@ -18,10 +19,22 @@ class AppUpdate {
   final Uri downloadUrl;
   final int sizeBytes;
 
+  /// 小写十六进制的 SHA-256；Release 未提供摘要时为 null。
+  final String? sha256;
+
   String get sizeLabel {
     if (sizeBytes <= 0) return '';
     return '${(sizeBytes / 1024 / 1024).toStringAsFixed(1)} MB';
   }
+}
+
+/// 只允许从 GitHub 的 HTTPS 域名下载安装包。
+bool isTrustedDownloadUrl(Uri uri) {
+  if (uri.scheme != 'https') return false;
+  final host = uri.host.toLowerCase();
+  return host == 'github.com' ||
+      host == 'githubusercontent.com' ||
+      host.endsWith('.githubusercontent.com');
 }
 
 abstract class UpdateApi {
@@ -65,12 +78,24 @@ class GitHubUpdateApi implements UpdateApi {
       }
       final url = apk?['browser_download_url'];
       if (url is! String || url.isEmpty) return null;
+      final downloadUrl = Uri.tryParse(url);
+      if (downloadUrl == null || !isTrustedDownloadUrl(downloadUrl)) {
+        return null;
+      }
+
+      String? sha256;
+      final digest = apk?['digest'];
+      if (digest is String && digest.toLowerCase().startsWith('sha256:')) {
+        final hex = digest.substring('sha256:'.length).toLowerCase();
+        if (RegExp(r'^[0-9a-f]{64}$').hasMatch(hex)) sha256 = hex;
+      }
 
       return AppUpdate(
         version: tag.replaceFirst(RegExp(r'^[vV]'), ''),
         notes: (data['body'] as String? ?? '').trim(),
-        downloadUrl: Uri.parse(url),
+        downloadUrl: downloadUrl,
         sizeBytes: (apk?['size'] as num?)?.toInt() ?? 0,
+        sha256: sha256,
       );
     } catch (_) {
       return null;

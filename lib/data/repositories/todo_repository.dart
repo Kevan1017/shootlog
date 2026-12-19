@@ -68,6 +68,18 @@ class TodoRepository {
   Future<int> delete(int id) =>
       (_db.delete(_db.todos)..where((t) => t.id.equals(id))).go();
 
+  Future<int> restore(Todo todo) => _db.into(_db.todos).insert(
+    TodosCompanion.insert(
+      id: Value(todo.id),
+      title: todo.title,
+      dueDate: _minuteOf(todo.dueDate),
+      projectId: Value(todo.projectId),
+      done: Value(todo.done),
+      doneAt: Value(todo.doneAt),
+      createdAt: Value(todo.createdAt),
+    ),
+  );
+
   DateTime _minuteOf(DateTime value) => DateTime(
     value.year,
     value.month,

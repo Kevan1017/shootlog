@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/format.dart';
+import '../../core/theme.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_confirm_sheet.dart';
 import '../../core/widgets/app_empty_state.dart';
@@ -20,16 +21,68 @@ import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/sheet_handle.dart';
 import '../auth/auth_controller.dart';
 import '../auth/login_page.dart';
+import '../data_overview/data_overview_providers.dart';
 import 'auto_backup_controller.dart';
+import 'auto_backup_freshness.dart';
 import 'auto_backup_runner.dart';
 import 'auto_backup_settings.dart';
 import 'backup_api.dart';
 import 'backup_providers.dart';
 import 'backup_retention.dart';
+import 'daily_snapshot.dart';
 import 'local_files.dart';
 import 'restore_service.dart';
 import 'webdav_api.dart';
 import 'webdav_config.dart';
+
+class _LocalBackupSummary {
+  const _LocalBackupSummary({
+    required this.available,
+    required this.manual,
+    required this.snapshots,
+  });
+
+  final bool available;
+  final int manual;
+  final int snapshots;
+}
+
+final _localBackupSummaryProvider =
+    FutureProvider.autoDispose<_LocalBackupSummary>((ref) async {
+      try {
+        final files = await ref.watch(localFileAccessProvider).listBackups();
+        return _LocalBackupSummary(
+          available: true,
+          manual: files.where((file) => file.name.startsWith('shootlog-')).length,
+          snapshots: files
+              .where((file) => file.name.startsWith(DailySnapshotService.prefix))
+              .length,
+        );
+      } catch (_) {
+        return const _LocalBackupSummary(
+          available: false,
+          manual: 0,
+          snapshots: 0,
+        );
+      }
+    });
+
+final _cloudBackupSummaryProvider =
+    FutureProvider.autoDispose<({int count, int bytes})?>((ref) async {
+      final authenticated =
+          ref.watch(authControllerProvider).value?.authenticated ?? false;
+      if (!authenticated) return null;
+      try {
+        final items = await ref.watch(backupApiProvider).list();
+        var bytes = 0;
+        for (final item in items) {
+          bytes += item.size;
+        }
+        return (count: items.length, bytes: bytes);
+      } catch (_) {
+        return null;
+      }
+    });
 
 class BackupPage extends ConsumerStatefulWidget {
   const BackupPage({super.key});
@@ -79,6 +132,10 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       } catch (_) {
         // 清理失败不影响本次备份结果，下次上传再清。
       }
+      if (mounted) ref.invalidate(_cloudBackupSummaryProvider);
+      unawaited(
+        ref.read(dataMetaProvider.notifier).recordBackup(DateTime.now()),
+      );
       _toast('备份完成', tone: AppToastTone.success);
     } on BackupApiException catch (e) {
       if (e.unauthorized) {
@@ -104,7 +161,13 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         filename: service.archiveName(),
         bytes: bytes,
       );
-      if (saved) _toast('已保存到「拾光」', tone: AppToastTone.success);
+      if (saved) {
+        if (mounted) ref.invalidate(_localBackupSummaryProvider);
+        unawaited(
+          ref.read(dataMetaProvider.notifier).recordBackup(DateTime.now()),
+        );
+        _toast('已保存到「拾光」', tone: AppToastTone.success);
+      }
     } on StoragePermissionRequired {
       if (!mounted) return;
       setState(() => _localBusy = false);
@@ -145,6 +208,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     AutoBackupSettings settings, {
     required bool hasServer,
     required bool hasCloud,
+    DateTime? now,
   }) {
     if (!hasServer && !hasCloud) {
       return '开启云端备份或配置云盘后自动上传';
@@ -160,10 +224,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     }
     final lastSuccessAt = settings.lastSuccessAt;
     if (lastSuccessAt != null) {
-      return '上次自动备份：${formatDateTimeMinute(lastSuccessAt)} · '
+      final stale =
+          autoBackupFreshness(settings, now: now) ==
+          AutoBackupFreshness.stale;
+      return '上次自动备份：${formatDateTimeMinute(lastSuccessAt)}'
+          '${stale ? ' · 已超过 7 天未成功' : ''} · '
           '最多保留 ${AutoBackupRunner.keepAutoBackups} 份';
     }
-    return '数据有变化时自动上传到$target，最多保留 '
+    return '尚未成功备份 · 数据有变化时自动上传到$target，最多保留 '
         '${AutoBackupRunner.keepAutoBackups} 份';
   }
 
@@ -202,6 +270,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       isScrollControlled: true,
       builder: (_) => const _ServerManageSheet(),
     );
+    if (mounted) ref.invalidate(_cloudBackupSummaryProvider);
   }
 
   Future<void> _manageLocal() async {
@@ -210,6 +279,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       isScrollControlled: true,
       builder: (_) => const _LocalManageSheet(),
     );
+    if (mounted) ref.invalidate(_localBackupSummaryProvider);
   }
 
   Future<void> _toggleWebDav(bool enabled) async {
@@ -237,6 +307,9 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       } catch (_) {
         // 清理失败不影响本次上传结果，下次上传再清。
       }
+      unawaited(
+        ref.read(dataMetaProvider.notifier).recordBackup(DateTime.now()),
+      );
       _toast('已上传到云盘', tone: AppToastTone.success);
     } on WebDavException catch (e) {
       _toast(e.message, tone: AppToastTone.error);
@@ -277,6 +350,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         _toast('当前数据备份失败，已取消恢复', tone: AppToastTone.error);
         return;
       }
+      if (mounted) ref.invalidate(_localBackupSummaryProvider);
 
       final bytes = await load();
       final service = ref.read(restoreServiceProvider);
@@ -285,6 +359,9 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         expectedSha256: expectedSha256,
       );
       await service.apply(preview);
+      unawaited(
+        ref.read(dataMetaProvider.notifier).recordRestore(DateTime.now()),
+      );
       if (!mounted) return;
       await _showRestoreDone();
     } on BackupApiException catch (e) {
@@ -415,7 +492,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     if (!mounted) return;
     showAppToast(context, message, tone: tone);
   }
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -424,312 +500,868 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     final showLogin = !loggedIn || _needLogin;
     final autoSettings =
         ref.watch(autoBackupSettingsProvider).value ?? AutoBackupSettings.empty;
+    final now = DateTime.now();
+    final autoFreshness = autoBackupFreshness(autoSettings, now: now);
+    final autoNeedsAttention =
+        autoFreshness == AutoBackupFreshness.failed ||
+        autoFreshness == AutoBackupFreshness.stale;
+    final localSummary = ref.watch(_localBackupSummaryProvider).value;
+    final cloudSummary = ref.watch(_cloudBackupSummaryProvider).value;
+    final lastBackupAt = ref.watch(lastBackupAtProvider);
+    final lastRestoreAt = ref.watch(dataMetaProvider).value?.lastRestoreAt;
+    final webdav = _webdav;
+    final webdavEnabled = webdav?.enabled == true;
+
+    final localManualValue = localSummary != null && localSummary.available
+        ? '${localSummary.manual} 份'
+        : '—';
+    final localSnapshotValue = localSummary != null && localSummary.available
+        ? '${localSummary.snapshots} 份'
+        : '—';
+    final cloudValue = cloudSummary == null ? '—' : '${cloudSummary.count} 份';
+    final davValue = webdav == null
+        ? '—'
+        : (webdav.enabled ? '已开启' : '未开启');
+
+    final localMeta = localSummary == null
+        ? '手动备份与每日快照 · 保留在本机'
+        : !localSummary.available
+        ? '未授权文件访问权限 · 点击管理去开启'
+        : '手动 ${localSummary.manual} 份 · 每日快照 ${localSummary.snapshots} 份\n保留在「拾光」文件夹';
+    final serverMeta = autoSettings.serverEnabled
+        ? (cloudSummary == null
+              ? '服务器 · 保留最近 $keepManualBackups 份'
+              : '服务器 · ${cloudSummary.count} 份 · ${formatBackupSize(cloudSummary.bytes)}')
+        : '已关闭，开启右侧开关后才会上传';
+    final davMeta = webdav == null
+        ? '支持坚果云等 WebDAV 云盘 · 手动与自动各保留 5 份'
+        : '${webdav.host}\n${webdav.username} · ${webdav.enabled ? '保留 5 份' : '已关闭'}';
+    final restoreMeta = showLogin
+        ? '从本地 zip 文件恢复 · 会先留底当前数据'
+        : lastRestoreAt != null
+        ? '本地文件 / 云端 / 云盘 · 上次恢复 ${formatMonthDayTime(lastRestoreAt)}'
+        : '本地文件 / 云端 / 云盘 · 恢复前会先留底';
+    final pageStatus = showLogin
+        ? '仅本地'
+        : lastBackupAt == null
+        ? '尚未备份'
+        : '上次备份 ${formatMonthDayTime(lastBackupAt)}';
 
     return Scaffold(
-      appBar: AppBar(title: const Text('备份')),
+      appBar: AppBar(
+        title: const Text('备份'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Center(child: _PageStatusPill(text: pageStatus)),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Stack(
           children: [
             ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
               children: [
-                  AppCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Expanded(
-                              child: Text(
-                                '本地备份',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                            TextButton(
-                              key: const Key('local_manage'),
-                              onPressed: _manageLocal,
-                              child: const Text('管理'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '保存 zip 到手机「拾光」文件夹，导出到电脑或换机时使用，不需要登录；'
-                          '手动备份最多保留 ${SystemLocalFileAccess.keepManualLocal} 份。',
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.6,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.tonalIcon(
-                            key: const Key('local_backup_now'),
-                            onPressed: _localBusy ? null : _saveToLocal,
-                            icon: _localBusy
-                                ? const AppSpinner(size: 16)
-                                : const Icon(Icons.save_alt, size: 18),
-                            label: Text(_localBusy ? '正在打包' : '保存到手机'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                _buildHero(
+                  showLogin: showLogin,
+                  loggedIn: loggedIn,
+                  autoSettings: autoSettings,
+                  autoNeedsAttention: autoNeedsAttention,
+                  lastBackupAt: lastBackupAt,
+                  localManualValue: localManualValue,
+                  localSnapshotValue: localSnapshotValue,
+                  cloudValue: cloudValue,
+                  davValue: davValue,
+                ),
+                const SizedBox(height: 12),
+                _buildQuickBackup(
+                  scheme,
+                  showLogin: showLogin,
+                  serverEnabled: autoSettings.serverEnabled,
+                  webdavEnabled: webdavEnabled,
+                ),
+                if (!showLogin) ...[
                   const SizedBox(height: 12),
-                  if (showLogin)
-                    AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            '需要登录',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            '备份保存在服务器上，登录后才能上传和恢复服务器备份。',
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.6,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          SizedBox(
-                            width: double.infinity,
-                            child: FilledButton.icon(
-                              key: const Key('backup_login'),
-                              onPressed: _login,
-                              icon: const Icon(Icons.login, size: 18),
-                              label: const Text('登录'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  '云端备份',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                              TextButton(
-                                key: const Key('server_manage'),
-                                onPressed: _manageServer,
-                                child: const Text('管理'),
-                              ),
-                              _AutoBackupToggle(
-                                key: const Key('server_backup_toggle'),
-                                value: autoSettings.serverEnabled,
-                                onChanged: _toggleServerBackup,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            autoSettings.serverEnabled
-                                ? '把本地数据库打包上传到服务器，保留最近 $keepManualBackups 份，换手机时可以恢复。'
-                                : '已关闭，开启右侧开关后才会上传，自动备份也不再以服务器为目标。',
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.6,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                          if (autoSettings.serverEnabled) ...[
-                            const SizedBox(height: 14),
-                            SizedBox(
-                              width: double.infinity,
-                              child: FilledButton.icon(
-                                key: const Key('backup_now'),
-                                onPressed: _busy ? null : _backupNow,
-                                icon: _busy
-                                    ? const AppSpinner(
-                                        size: 16,
-                                        color: Colors.white,
-                                      )
-                                    : const Icon(
-                                        Icons.cloud_upload_outlined,
-                                        size: 18,
-                                      ),
-                                label: Text(_busy ? '正在备份' : '立即备份'),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  if (!showLogin) ...[
-                    const SizedBox(height: 12),
-                    AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  '云盘备份',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                              if (_webdav != null && _webdav!.enabled) ...[
-                                TextButton(
-                                  key: const Key('webdav_manage'),
-                                  onPressed: _davBusy ? null : _manageWebDav,
-                                  child: const Text('管理'),
-                                ),
-                              ],
-                              if (_webdav != null) ...[
-                                TextButton(
-                                  key: const Key('webdav_configure'),
-                                  onPressed: _configureWebDav,
-                                  child: const Text('配置'),
-                                ),
-                              ],
-                              const SizedBox(width: 4),
-                              _AutoBackupToggle(
-                                key: const Key('webdav_toggle'),
-                                value: _webdav?.enabled ?? false,
-                                onChanged: _webdav == null
-                                    ? null
-                                    : _toggleWebDav,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _webdav == null
-                                ? '支持坚果云等 WebDAV 云盘，备份内容相同；手动备份与自动备份各保留最近 5 份。'
-                                : _webdav!.enabled
-                                    ? '${_webdav!.username} · ${_webdav!.host}'
-                                    : '${_webdav!.username} · ${_webdav!.host} · 已关闭',
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.6,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                          if (_webdav == null || _webdav!.enabled) ...[
-                            const SizedBox(height: 14),
-                            SizedBox(
-                              width: double.infinity,
-                              child: _webdav == null
-                                  ? FilledButton.tonalIcon(
-                                      key: const Key('webdav_configure'),
-                                      onPressed: _configureWebDav,
-                                      icon: const Icon(
-                                        Icons.settings_outlined,
-                                        size: 18,
-                                      ),
-                                      label: const Text('配置云盘'),
-                                    )
-                                  : FilledButton.icon(
-                                      key: const Key('webdav_backup_now'),
-                                      onPressed: _davBusy
-                                          ? null
-                                          : _backupToWebDav,
-                                      icon: _davBusy
-                                          ? const AppSpinner(
-                                              size: 16,
-                                              color: Colors.white,
-                                            )
-                                          : const Icon(
-                                              Icons.cloud_sync_outlined,
-                                              size: 18,
-                                            ),
-                                      label: Text(
-                                        _davBusy ? '正在上传' : '上传到云盘',
-                                      ),
-                                    ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    AppCard(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  '自动备份',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  _autoBackupHint(
-                                    autoSettings,
-                                    hasServer: autoSettings.serverEnabled,
-                                    hasCloud: _webdav?.enabled == true,
-                                  ),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    height: 1.6,
-                                    color: scheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          _AutoBackupToggle(
-                            key: const Key('auto_backup_toggle'),
-                            value: autoSettings.enabled,
-                            onChanged:
-                                autoSettings.serverEnabled ||
-                                    _webdav?.enabled == true
-                                ? _toggleAutoBackup
-                                : null,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      key: const Key('restore_entry'),
-                      onPressed: _restoring ? null : _openRestore,
-                      icon: const Icon(Icons.restore, size: 18),
-                      label: const Text('恢复备份'),
-                    ),
+                  _buildAutoBackupBar(
+                    scheme,
+                    autoSettings: autoSettings,
+                    autoFreshness: autoFreshness,
+                    autoNeedsAttention: autoNeedsAttention,
+                    hasServer: autoSettings.serverEnabled,
+                    hasCloud: webdavEnabled,
+                    now: now,
                   ),
                 ],
-              ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(2, 16, 2, 8),
+                  child: AppSectionLabel('备份通道'),
+                ),
+                _buildChannels(
+                  scheme,
+                  showLogin: showLogin,
+                  autoSettings: autoSettings,
+                  serverMeta: serverMeta,
+                  davMeta: davMeta,
+                  localMeta: localMeta,
+                  hasWebdav: webdav != null,
+                  webdavEnabled: webdavEnabled,
+                ),
+                const SizedBox(height: 12),
+                _buildRestoreCard(scheme, restoreMeta: restoreMeta),
+              ],
+            ),
             if (_restoring) const AppBlockingOverlay(message: '正在恢复'),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildHero({
+    required bool showLogin,
+    required bool loggedIn,
+    required AutoBackupSettings autoSettings,
+    required bool autoNeedsAttention,
+    required DateTime? lastBackupAt,
+    required String localManualValue,
+    required String localSnapshotValue,
+    required String cloudValue,
+    required String davValue,
+  }) {
+    final String title;
+    final String subtitle;
+    final IconData icon;
+    if (showLogin) {
+      if (loggedIn) {
+        title = '登录状态已失效';
+        subtitle = '重新登录后可继续使用云端与云盘备份';
+        icon = Icons.lock_outline_rounded;
+      } else {
+        title = '本地保护已开启';
+        subtitle = '登录后可同步云端与云盘备份';
+        icon = Icons.folder_outlined;
+      }
+    } else if (autoNeedsAttention) {
+      title = '备份需要留意';
+      subtitle =
+          '${lastBackupAt == null ? '尚未完成备份' : '上次备份 ${formatMonthDayTime(lastBackupAt)}'} · 请查看自动备份提醒';
+      icon = Icons.sync_problem_rounded;
+    } else if (lastBackupAt != null) {
+      title = '备份状态良好';
+      subtitle =
+          '上次备份 ${formatMonthDayTime(lastBackupAt)} · ${autoSettings.enabled ? '自动保护中' : '自动备份未开启'}';
+      icon = Icons.cloud_done_outlined;
+    } else {
+      title = '保护已开启';
+      subtitle = autoSettings.enabled
+          ? '自动备份已开启 · 可先保存一份到手机'
+          : '还没有备份记录 · 可先保存一份到手机';
+      icon = Icons.shield_outlined;
+    }
+
+    final statLabels = showLogin
+        ? const ['本地手动', '每日快照', '云端与云盘']
+        : const ['本地手动', '云端备份', '云盘备份'];
+    final statValues = showLogin
+        ? [localManualValue, localSnapshotValue, '—']
+        : [localManualValue, cloudValue, davValue];
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppColors.heroGradientStart, AppColors.heroGradientEnd],
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: AppColors.heroShadow,
+            blurRadius: 18,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: const Color(0x33FFFFFF),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0x4DFFFFFF)),
+                ),
+                child: Icon(icon, size: 18, color: Colors.white),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        height: 1.35,
+                        color: AppColors.heroSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (showLogin)
+                FilledButton(
+                  key: const Key('backup_login'),
+                  onPressed: _login,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.heroChipBg,
+                    foregroundColor: AppColors.heroChipFg,
+                    minimumSize: const Size(0, 34),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: const StadiumBorder(),
+                    textStyle: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  child: Text(loggedIn ? '重新登录' : '登录'),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.heroChipBg,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    autoSettings.enabled ? '自动备份已开' : '自动备份已关',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.heroChipFg,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1, color: AppColors.heroDivider),
+          ),
+          Row(
+            children: [
+              _HeroStat(value: statValues[0], label: statLabels[0]),
+              _HeroStat(value: statValues[1], label: statLabels[1]),
+              _HeroStat(value: statValues[2], label: statLabels[2]),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickBackup(
+    ColorScheme scheme, {
+    required bool showLogin,
+    required bool serverEnabled,
+    required bool webdavEnabled,
+  }) {
+    final showServerButton = !showLogin && serverEnabled;
+    final showWebdavButton = !showLogin && webdavEnabled;
+    final localButton = FilledButton.icon(
+      key: const Key('local_backup_now'),
+      onPressed: _localBusy ? null : _saveToLocal,
+      style: showLogin
+          ? _quickPrimaryStyle(scheme)
+          : _quickTonalStyle(scheme),
+      icon: _localBusy
+          ? AppSpinner(
+              size: 16,
+              color: showLogin ? scheme.onPrimary : scheme.secondary,
+            )
+          : const Icon(Icons.save_alt, size: 18),
+      label: Text(_localBusy ? '正在打包' : '保存到手机'),
+    );
+
+    return _BackupCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _IconBadge(icon: Icons.bolt_rounded, size: 30),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  '快速备份',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ),
+              Text(
+                '按目标单独执行',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (showLogin)
+            SizedBox(width: double.infinity, child: localButton)
+          else ...[
+            if (showServerButton) ...[
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  key: const Key('backup_now'),
+                  onPressed: _busy ? null : _backupNow,
+                  style: _quickPrimaryStyle(scheme),
+                  icon: _busy
+                      ? AppSpinner(size: 16, color: scheme.onPrimary)
+                      : const Icon(Icons.cloud_upload_outlined, size: 18),
+                  label: Text(_busy ? '正在备份' : '立即上传到云端'),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            Row(
+              children: [
+                Expanded(child: localButton),
+                if (showWebdavButton) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.icon(
+                      key: const Key('webdav_backup_now'),
+                      onPressed: _davBusy ? null : _backupToWebDav,
+                      style: _quickTonalStyle(scheme),
+                      icon: _davBusy
+                          ? AppSpinner(size: 16, color: scheme.secondary)
+                          : const Icon(Icons.cloud_sync_outlined, size: 18),
+                      label: Text(_davBusy ? '正在上传' : '上传到云盘'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAutoBackupBar(
+    ColorScheme scheme, {
+    required AutoBackupSettings autoSettings,
+    required AutoBackupFreshness autoFreshness,
+    required bool autoNeedsAttention,
+    required bool hasServer,
+    required bool hasCloud,
+    required DateTime now,
+  }) {
+    final showLastSuccess =
+        autoSettings.lastFailure.isNotEmpty ||
+        (autoSettings.lastSuccessAt != null && !autoSettings.enabled);
+    return _BackupCard(
+      padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child: _IconBadge(icon: Icons.autorenew_rounded, size: 30),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '自动备份',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  _autoBackupHint(
+                    autoSettings,
+                    hasServer: hasServer,
+                    hasCloud: hasCloud,
+                    now: now,
+                  ),
+                  key: const Key('auto_backup_hint'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.45,
+                    color: autoNeedsAttention
+                        ? scheme.error
+                        : scheme.onSurfaceVariant,
+                  ),
+                ),
+                if (showLastSuccess) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    autoSettings.lastSuccessAt != null
+                        ? '上次成功：${formatDateTimeMinute(autoSettings.lastSuccessAt!)}'
+                        : '上次成功：尚未成功备份',
+                    key: const Key('auto_backup_last_success'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.45,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                if (autoFreshness == AutoBackupFreshness.stale) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    '已超过 7 天没有成功备份，请检查网络或重新上传一次。',
+                    key: const Key('auto_backup_stale_warning'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.45,
+                      color: scheme.error,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: _AutoBackupToggle(
+              key: const Key('auto_backup_toggle'),
+              value: autoSettings.enabled,
+              onChanged: hasServer || hasCloud ? _toggleAutoBackup : null,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChannels(
+    ColorScheme scheme, {
+    required bool showLogin,
+    required AutoBackupSettings autoSettings,
+    required String serverMeta,
+    required String davMeta,
+    required String localMeta,
+    required bool hasWebdav,
+    required bool webdavEnabled,
+  }) {
+    final rows = <Widget>[];
+    if (showLogin) {
+      rows.addAll([
+        _ChannelRow(
+          icon: Icons.folder_outlined,
+          title: '本地备份',
+          meta: localMeta,
+          trailing: _rowAction(
+            '管理',
+            const Key('local_manage'),
+            _manageLocal,
+          ),
+        ),
+        const _ChannelDivider(),
+        const _ChannelRow(
+          icon: Icons.cloud_off_outlined,
+          title: '云端备份',
+          meta: '登录后可用',
+          dimmed: true,
+          trailing: Icon(Icons.lock_outline, size: 16, color: AppColors.lightMuted),
+        ),
+        const _ChannelDivider(),
+        const _ChannelRow(
+          icon: Icons.cloud_sync_outlined,
+          title: '云盘备份',
+          meta: '登录后可用',
+          dimmed: true,
+          trailing: Icon(Icons.lock_outline, size: 16, color: AppColors.lightMuted),
+        ),
+      ]);
+    } else {
+      rows.addAll([
+        _ChannelRow(
+          icon: Icons.cloud_upload_outlined,
+          title: '云端备份',
+          meta: serverMeta,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _rowAction(
+                '管理',
+                const Key('server_manage'),
+                _manageServer,
+              ),
+              const SizedBox(width: 2),
+              _AutoBackupToggle(
+                key: const Key('server_backup_toggle'),
+                value: autoSettings.serverEnabled,
+                onChanged: _toggleServerBackup,
+              ),
+            ],
+          ),
+        ),
+        const _ChannelDivider(),
+        _ChannelRow(
+          icon: Icons.cloud_sync_outlined,
+          title: '云盘备份',
+          meta: davMeta,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (hasWebdav && webdavEnabled)
+                _rowAction(
+                  '管理',
+                  const Key('webdav_manage'),
+                  _davBusy ? null : _manageWebDav,
+                ),
+              _rowAction(
+                '配置',
+                const Key('webdav_configure'),
+                _configureWebDav,
+              ),
+              const SizedBox(width: 2),
+              _AutoBackupToggle(
+                key: const Key('webdav_toggle'),
+                value: webdavEnabled,
+                onChanged: hasWebdav ? _toggleWebDav : null,
+              ),
+            ],
+          ),
+        ),
+        const _ChannelDivider(),
+        _ChannelRow(
+          icon: Icons.folder_outlined,
+          title: '本地备份',
+          meta: localMeta,
+          trailing: _rowAction(
+            '管理',
+            const Key('local_manage'),
+            _manageLocal,
+          ),
+        ),
+      ]);
+    }
+
+    return _BackupCard(
+      padding: EdgeInsets.zero,
+      child: Column(children: rows),
+    );
+  }
+
+  Widget _rowAction(String label, Key key, VoidCallback? onPressed) {
+    return TextButton(
+      key: key,
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        minimumSize: const Size(0, 32),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+      ),
+      child: Text(label),
+    );
+  }
+
+  Widget _buildRestoreCard(ColorScheme scheme, {required String restoreMeta}) {
+    return _BackupCard(
+      key: const Key('restore_entry'),
+      padding: EdgeInsets.zero,
+      onTap: _restoring ? null : _openRestore,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            _IconBadge(
+              icon: Icons.restore_rounded,
+              bg: scheme.surfaceContainerHighest,
+              fg: scheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '恢复备份',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    restoreMeta,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.35,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Icon(
+              Icons.chevron_right,
+              size: 18,
+              color: scheme.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+ButtonStyle _quickPrimaryStyle(ColorScheme scheme) => FilledButton.styleFrom(
+  backgroundColor: scheme.primary,
+  foregroundColor: scheme.onPrimary,
+  minimumSize: const Size.fromHeight(40),
+  padding: const EdgeInsets.symmetric(horizontal: 12),
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+);
+
+ButtonStyle _quickTonalStyle(ColorScheme scheme) => FilledButton.styleFrom(
+  backgroundColor: scheme.primaryContainer,
+  foregroundColor: scheme.onPrimaryContainer,
+  minimumSize: const Size.fromHeight(38),
+  padding: const EdgeInsets.symmetric(horizontal: 8),
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+);
+
+
+class _PageStatusPill extends StatelessWidget {
+  const _PageStatusPill({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 180),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: scheme.outline),
+      ),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w500,
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+class _BackupCard extends StatelessWidget {
+  const _BackupCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(14),
+    this.onTap,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final content = Padding(padding: padding, child: child);
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: AppShadows.soft,
+      ),
+      child: Material(
+        color: scheme.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: scheme.outline),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: onTap == null ? content : InkWell(onTap: onTap, child: content),
+      ),
+    );
+  }
+}
+
+class _IconBadge extends StatelessWidget {
+  const _IconBadge({
+    required this.icon,
+    this.size = 30,
+    this.bg,
+    this.fg,
+  });
+
+  final IconData icon;
+  final double size;
+  final Color? bg;
+  final Color? fg;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: bg ?? scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(icon, size: 16, color: fg ?? scheme.primary),
+    );
+  }
+}
+
+class _HeroStat extends StatelessWidget {
+  const _HeroStat({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                height: 1.1,
+                color: Colors.white,
+              ),
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11.5, color: AppColors.heroSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChannelRow extends StatelessWidget {
+  const _ChannelRow({
+    required this.icon,
+    required this.title,
+    required this.meta,
+    this.trailing,
+    this.dimmed = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String meta;
+  final Widget? trailing;
+  final bool dimmed;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      child: Row(
+        children: [
+          _IconBadge(
+            icon: icon,
+            bg: dimmed ? scheme.surfaceContainerHighest : scheme.primaryContainer,
+            fg: dimmed ? scheme.onSurfaceVariant : scheme.primary,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: dimmed ? scheme.onSurfaceVariant : scheme.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  meta,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.35,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (trailing != null) ...[const SizedBox(width: 6), trailing!],
+        ],
+      ),
+    );
+  }
+}
+
+class _ChannelDivider extends StatelessWidget {
+  const _ChannelDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Divider(
+      height: 1,
+      indent: 54,
+      endIndent: 14,
+      color: scheme.outline.withValues(alpha: 0.7),
     );
   }
 }

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// 加班记录的钉钉提交状态胶囊：未提交为琥珀色，已提交为绿色。
+/// 加班记录的钉钉提交状态胶囊：未提交为珊瑚色，已提交为青绿色。
 class WorkLogStatusPill extends StatelessWidget {
   const WorkLogStatusPill({
     super.key,
@@ -79,26 +79,26 @@ class WorkLogStatusPill extends StatelessWidget {
     if (brightness == Brightness.dark) {
       return submitted
           ? const _StatusPalette(
-              bg: Color(0xFF16301F),
-              border: Color(0xFF255A3B),
-              fg: Color(0xFF6EE7A0),
+              bg: Color(0xFF123A2B),
+              border: Color(0xFF245D47),
+              fg: Color(0xFF6FDDB2),
             )
           : const _StatusPalette(
-              bg: Color(0xFF3A2C12),
-              border: Color(0xFF5C4619),
-              fg: Color(0xFFF5C563),
+              bg: Color(0xFF3F241E),
+              border: Color(0xFF62382D),
+              fg: Color(0xFFFFA08B),
             );
     }
     return submitted
         ? const _StatusPalette(
-            bg: Color(0xFFDCFCE7),
-            border: Color(0xFFB5E3C6),
-            fg: Color(0xFF15803D),
+            bg: Color(0xFFDDF3EE),
+            border: Color(0xFFB7E2D2),
+            fg: Color(0xFF147A5A),
           )
         : const _StatusPalette(
-            bg: Color(0xFFFEF3C7),
-            border: Color(0xFFF2D287),
-            fg: Color(0xFF9A5808),
+            bg: Color(0xFFFBE9E4),
+            border: Color(0xFFF0C2B5),
+            fg: Color(0xFFA3412F),
           );
   }
 }

@@ -11,8 +11,12 @@ import '../auth/auth_controller.dart';
 import '../auth/change_password_page.dart';
 import '../auth/login_page.dart';
 import '../backup/auto_backup_controller.dart';
+import '../backup/auto_backup_freshness.dart';
+import '../backup/auto_backup_settings.dart';
 import '../backup/backup_page.dart';
 import '../backup/backup_providers.dart';
+import '../data_overview/data_overview.dart';
+import '../data_overview/data_overview_providers.dart';
 import '../update/update_check_row.dart';
 
 class _BackupSummary {
@@ -53,19 +57,36 @@ class AccountPage extends ConsumerWidget {
     final authenticated = auth?.authenticated ?? false;
     final identity = auth?.identity;
     final autoBackup = ref.watch(autoBackupSettingsProvider).value;
+    final now = DateTime.now();
+    final autoBackupFreshnessValue = autoBackup == null
+        ? AutoBackupFreshness.disabled
+        : autoBackupFreshness(autoBackup, now: now);
     final autoBackupWarning =
-        autoBackup != null &&
-        autoBackup.enabled &&
-        autoBackup.lastFailure.isNotEmpty;
+        autoBackup != null && autoBackupNeedsAttention(autoBackup, now: now);
+    final autoBackupStale =
+        autoBackupFreshnessValue == AutoBackupFreshness.stale;
+    final backupRowValue = switch (autoBackup) {
+      null => null,
+      AutoBackupSettings(lastSuccessAt: final last?) =>
+        '上次成功 ${formatMonthDayTime(last)}',
+      final settings when settings.enabled => '尚未成功备份',
+      _ => null,
+    };
     final status = auth?.serverStatus ?? ServerStatus.unknown;
     final backupSummary = ref.watch(_backupSummaryProvider).value;
+    final dataOverview = ref.watch(dataOverviewProvider).value;
 
     return Scaffold(
       appBar: AppBar(title: const Text('我的')),
       body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.sm,
+          AppSpacing.lg,
+          AppSpacing.xxl,
+        ),
         children: [
-          _IdentityCard(
+          _IdentityHero(
             authenticated: authenticated,
             identity: identity,
             status: status,
@@ -73,26 +94,33 @@ class AccountPage extends ConsumerWidget {
             latencyMs: auth?.latencyMs,
             lastVerifiedAt: auth?.lastVerifiedAt,
             backupSummary: backupSummary,
+            overview: dataOverview,
           ),
           if (authenticated && status == ServerStatus.unreachable)
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
               child: Text(
                 '本地数据可正常使用，联网后可恢复。',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              ),
+            ),
+          if (!authenticated)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+              child: Text(
+                '登录后可开启云端备份、AI 设置与修改密码',
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
               ),
             ),
           if (authenticated) ...[
-            const SizedBox(height: AppSpacing.xl),
+            const SizedBox(height: AppSpacing.lg),
             const AppSectionLabel('账号'),
             const SizedBox(height: AppSpacing.sm),
             AppCard(
               padding: EdgeInsets.zero,
               child: _AccountRow(
                 key: const Key('change_password'),
+                icon: Icons.lock_outline_rounded,
                 label: '修改密码',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -102,7 +130,7 @@ class AccountPage extends ConsumerWidget {
               ),
             ),
           ],
-          const SizedBox(height: AppSpacing.xxl),
+          const SizedBox(height: AppSpacing.lg),
           const AppSectionLabel('设置'),
           const SizedBox(height: AppSpacing.sm),
           AppCard(
@@ -111,19 +139,22 @@ class AccountPage extends ConsumerWidget {
               children: [
                 _AccountRow(
                   key: const Key('backup_settings'),
+                  icon: Icons.cloud_upload_outlined,
                   label: '备份与恢复',
+                  value: backupRowValue,
                   warning: autoBackupWarning,
+                  warningLabel: autoBackupStale ? '自动备份超过 7 天未成功' : '自动备份失败',
                   onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const BackupPage(),
-                    ),
+                    MaterialPageRoute<void>(builder: (_) => const BackupPage()),
                   ),
                 ),
-                const Divider(height: 1, indent: 16, endIndent: 16),
+                _rowDivider(context),
                 _AccountRow(
                   key: const Key('ai_settings'),
+                  icon: Icons.tune_rounded,
                   label: 'AI 设置',
                   dimmed: !authenticated,
+                  locked: !authenticated,
                   value: authenticated ? null : '登录后可用',
                   onTap: authenticated
                       ? () => Navigator.of(context).push(
@@ -133,42 +164,60 @@ class AccountPage extends ConsumerWidget {
                         )
                       : null,
                 ),
-                const Divider(height: 1, indent: 16, endIndent: 16),
+                _rowDivider(context),
                 const UpdateCheckRow(),
               ],
             ),
           ),
-          if (authenticated) ...[
-            const SizedBox(height: AppSpacing.xxl),
-            AppCard(
-              padding: EdgeInsets.zero,
-              child: InkWell(
-                key: const Key('sign_out'),
-                onTap: () =>
-                    ref.read(authControllerProvider.notifier).signOut(),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 15),
-                  child: Center(
-                    child: Text(
-                      '退出登录',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: scheme.onSurfaceVariant,
-                      ),
+          const SizedBox(height: AppSpacing.lg),
+          const AppSectionLabel('数据档案'),
+          const SizedBox(height: AppSpacing.sm),
+          _DataOverviewCard(
+            overview: dataOverview,
+            onOpenBackup: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute<void>(builder: (_) => const BackupPage())),
+          ),
+          if (authenticated)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.md),
+              child: Center(
+                child: TextButton(
+                  key: const Key('sign_out'),
+                  onPressed: () =>
+                      ref.read(authControllerProvider.notifier).signOut(),
+                  style: TextButton.styleFrom(
+                    foregroundColor: scheme.onSurfaceVariant,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xxl,
+                      vertical: AppSpacing.sm,
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
+                  child: const Text('退出登录'),
                 ),
               ),
             ),
-          ],
         ],
       ),
     );
   }
+
+  Widget _rowDivider(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Divider(
+      height: 1,
+      indent: 54,
+      color: scheme.outline.withValues(alpha: 0.55),
+    );
+  }
 }
 
-class _IdentityCard extends StatelessWidget {
-  const _IdentityCard({
+class _IdentityHero extends StatelessWidget {
+  const _IdentityHero({
     required this.authenticated,
     required this.identity,
     required this.status,
@@ -176,6 +225,7 @@ class _IdentityCard extends StatelessWidget {
     required this.latencyMs,
     required this.lastVerifiedAt,
     required this.backupSummary,
+    required this.overview,
   });
 
   final bool authenticated;
@@ -185,6 +235,7 @@ class _IdentityCard extends StatelessWidget {
   final int? latencyMs;
   final DateTime? lastVerifiedAt;
   final _BackupSummary? backupSummary;
+  final DataOverview? overview;
 
   String get _initial {
     final text = (identity ?? '').trim();
@@ -210,191 +261,284 @@ class _IdentityCard extends StatelessWidget {
     return '${summary.count} 份 · ${formatBackupSize(summary.bytes)}';
   }
 
+  String get _unreceivedText {
+    final cents = overview?.unreceivedIncomeCents;
+    return cents == null ? '—' : formatYuanCompact(cents);
+  }
+
+  String get _workText {
+    final minutes = overview?.totalWorkMinutes;
+    return minutes == null ? '—' : '${formatHoursValue(minutes)} 小时';
+  }
+
+  String get _activeText {
+    final count = overview?.activeProjectCount;
+    return count == null ? '—' : '$count 个';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final statusLabel = switch (status) {
       ServerStatus.unknown => '正在校验…',
       ServerStatus.connected => '已连接',
       ServerStatus.unreachable => '未连接',
     };
-    final statusColor = switch (status) {
-      ServerStatus.unknown => scheme.onSurfaceVariant,
-      ServerStatus.connected => todoDoneColor(Theme.of(context).brightness),
-      ServerStatus.unreachable => scheme.error,
+    final dotColor = switch (status) {
+      ServerStatus.connected => const Color(0xFFD5FBE6),
+      ServerStatus.unreachable => const Color(0xFFFFD3C8),
+      ServerStatus.unknown => AppColors.heroSecondary,
     };
-    final showLatency =
-        status == ServerStatus.connected && latencyMs != null;
+    final showLatency = status == ServerStatus.connected && latencyMs != null;
 
-    return AppCard(
-      padding: EdgeInsets.zero,
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppColors.heroGradientStart, AppColors.heroGradientEnd],
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: AppColors.heroShadow,
+            blurRadius: 18,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-            child: Row(
-              children: [
-                Container(
-                  width: 56,
-                  height: 56,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: scheme.secondaryContainer,
-                    shape: BoxShape.circle,
-                  ),
-                  child: authenticated
-                      ? Text(
-                          _initial,
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w600,
-                            color: scheme.onSecondaryContainer,
-                          ),
-                        )
-                      : Icon(
-                          Icons.person_outline,
-                          size: 26,
-                          color: scheme.onSecondaryContainer,
-                        ),
+          Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: const Color(0x26FFFFFF),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0x38FFFFFF)),
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        authenticated ? (identity ?? '—') : '未登录',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                child: authenticated
+                    ? Text(
+                        _initial,
                         style: const TextStyle(
                           fontSize: 17,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
                         ),
+                      )
+                    : const Icon(
+                        Icons.person_outline,
+                        size: 22,
+                        color: Colors.white,
                       ),
-                      const SizedBox(height: 6),
-                      if (authenticated)
-                        Row(
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      authenticated ? (identity ?? '—') : '未登录',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    if (authenticated)
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Container(
                               width: 7,
                               height: 7,
                               decoration: BoxDecoration(
-                                color: statusColor,
+                                color: dotColor,
                                 shape: BoxShape.circle,
                               ),
                             ),
                             const SizedBox(width: 6),
                             Text(
                               statusLabel,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 12,
-                                color: scheme.onSurfaceVariant,
+                                color: AppColors.heroSecondary,
                               ),
                             ),
                             if (showLatency) ...[
                               const SizedBox(width: 6),
-                              Text(
+                              const Text(
                                 '·',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: scheme.outline,
+                                  color: AppColors.heroSecondary,
                                 ),
                               ),
                               const SizedBox(width: 6),
                               Text(
                                 '$latencyMs ms',
                                 key: const Key('account_latency'),
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 12,
-                                  color: scheme.onSurfaceVariant,
+                                  color: AppColors.heroSecondary,
                                 ),
                               ),
                             ],
                           ],
-                        )
-                      else
-                        Text(
-                          '本地记录可正常使用',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: scheme.onSurfaceVariant,
-                          ),
                         ),
+                      )
+                    else
+                      const Text(
+                        '本地记录可正常使用',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.heroSecondary,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (authenticated) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.heroChipBg,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        '云端',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.heroChipFg,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        _backupText,
+                        key: const Key('account_cloud_backups'),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.heroChipFg,
+                        ),
+                      ),
                     ],
                   ),
                 ),
-                if (!authenticated) ...[
-                  const SizedBox(width: 8),
-                  FilledButton.tonal(
-                    key: const Key('login_entry'),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const LoginPage(),
-                      ),
-                    ),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                    ),
-                    child: const Text('登录'),
+              ] else ...[
+                const SizedBox(width: 8),
+                FilledButton(
+                  key: const Key('login_entry'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const LoginPage()),
                   ),
-                ],
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.heroChipBg,
+                    foregroundColor: AppColors.heroChipFg,
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    shape: const StadiumBorder(),
+                    textStyle: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  child: const Text('登录'),
+                ),
               ],
-            ),
+            ],
           ),
           if (authenticated) ...[
-            Divider(height: 1, color: scheme.outlineVariant),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '服务器',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      serverAddress,
-                      key: const Key('account_server'),
-                      textAlign: TextAlign.right,
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ],
-              ),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Divider(height: 1, color: AppColors.heroDivider),
             ),
-            Divider(height: 1, color: scheme.outlineVariant),
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: _InfoCell(
-                      label: '最近校验',
-                      value: _verifiedText,
-                      valueKey: const Key('account_verified'),
+            Row(
+              children: [
+                Expanded(
+                  child: _HeroMetric(
+                    label: '未结回款',
+                    value: _unreceivedText,
+                    valueKey: const Key('hero_unreceived'),
+                  ),
+                ),
+                Expanded(
+                  child: _HeroMetric(
+                    label: '累计加班',
+                    value: _workText,
+                    valueKey: const Key('hero_work_minutes'),
+                  ),
+                ),
+                Expanded(
+                  child: _HeroMetric(
+                    label: '进行中项目',
+                    value: _activeText,
+                    valueKey: const Key('hero_active_projects'),
+                  ),
+                ),
+              ],
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: Divider(height: 1, color: AppColors.heroDivider),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const Icon(
+                  Icons.dns_outlined,
+                  size: 13,
+                  color: AppColors.heroSecondary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    serverAddress,
+                    key: const Key('account_server'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.heroSecondary,
                     ),
                   ),
-                  VerticalDivider(
-                    width: 1,
-                    thickness: 1,
-                    color: scheme.outlineVariant,
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  '最近校验',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.heroSecondary,
                   ),
-                  Expanded(
-                    child: _InfoCell(
-                      label: '云端备份',
-                      value: _backupText,
-                      valueKey: const Key('account_cloud_backups'),
-                    ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  _verifiedText,
+                  key: const Key('account_verified'),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.white,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ],
         ],
@@ -403,8 +547,150 @@ class _IdentityCard extends StatelessWidget {
   }
 }
 
-class _InfoCell extends StatelessWidget {
-  const _InfoCell({
+class _HeroMetric extends StatelessWidget {
+  const _HeroMetric({
+    required this.label,
+    required this.value,
+    required this.valueKey,
+  });
+
+  final String label;
+  final String value;
+  final Key valueKey;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 22,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                key: valueKey,
+                maxLines: 1,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                  height: 1.1,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 11, color: AppColors.heroSecondary),
+        ),
+      ],
+    );
+  }
+}
+
+class _DataOverviewCard extends StatelessWidget {
+  const _DataOverviewCard({required this.overview, required this.onOpenBackup});
+
+  final DataOverview? overview;
+  final VoidCallback onOpenBackup;
+
+  String _count(int? value, String unit) => value == null ? '—' : '$value$unit';
+
+  String _time(DateTime? value) =>
+      value == null ? '—' : formatDateTimeMinute(value);
+
+  @override
+  Widget build(BuildContext context) {
+    final dividerColor = Theme.of(context).colorScheme.outline
+        .withValues(alpha: 0.55);
+
+    return AppCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _DataCell(
+                  label: '本地数据库',
+                  value: overview?.databaseBytes == null
+                      ? '—'
+                      : formatBackupSize(overview!.databaseBytes!),
+                  valueKey: const Key('data_db_size'),
+                ),
+                VerticalDivider(width: 1, thickness: 1, color: dividerColor),
+                _DataCell(
+                  label: '日报',
+                  value: _count(overview?.reportCount, ' 篇'),
+                  valueKey: const Key('data_report_count'),
+                ),
+                VerticalDivider(width: 1, thickness: 1, color: dividerColor),
+                _DataCell(
+                  label: '项目',
+                  value: _count(overview?.projectCount, ' 个'),
+                  valueKey: const Key('data_project_count'),
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: dividerColor),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _DataCell(
+                  label: '加班',
+                  value: _count(overview?.workLogCount, ' 条'),
+                  valueKey: const Key('data_work_log_count'),
+                ),
+                VerticalDivider(width: 1, thickness: 1, color: dividerColor),
+                _DataCell(
+                  label: '收入',
+                  value: _count(overview?.incomeCount, ' 条'),
+                  valueKey: const Key('data_income_count'),
+                ),
+                VerticalDivider(width: 1, thickness: 1, color: dividerColor),
+                _DataCell(
+                  label: '待办',
+                  value: _count(overview?.todoCount, ' 条'),
+                  valueKey: const Key('data_todo_count'),
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: dividerColor),
+          _DataLinkRow(
+            key: const Key('data_last_backup'),
+            label: '最近备份',
+            value: _time(overview?.lastBackupAt),
+            valueKey: const Key('data_last_backup_value'),
+            onTap: onOpenBackup,
+          ),
+          Divider(height: 1, indent: 14, endIndent: 14, color: dividerColor),
+          _DataLinkRow(
+            key: const Key('data_last_restore'),
+            label: '上次恢复',
+            value: _time(overview?.lastRestoreAt),
+            valueKey: const Key('data_last_restore_value'),
+            onTap: onOpenBackup,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DataCell extends StatelessWidget {
+  const _DataCell({
     required this.label,
     required this.value,
     required this.valueKey,
@@ -418,18 +704,75 @@ class _InfoCell extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: 2),
-          Text(value, key: valueKey, style: const TextStyle(fontSize: 13)),
-        ],
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 9, 8, 9),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              value,
+              key: valueKey,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DataLinkRow extends StatelessWidget {
+  const _DataLinkRow({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.valueKey,
+    required this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final Key valueKey;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        child: Row(
+          children: [
+            Text(
+              label,
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+            const Spacer(),
+            Text(
+              value,
+              key: valueKey,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(Icons.chevron_right, size: 16, color: scheme.onSurfaceVariant),
+          ],
+        ),
       ),
     );
   }
@@ -438,21 +781,27 @@ class _InfoCell extends StatelessWidget {
 class _AccountRow extends StatelessWidget {
   const _AccountRow({
     super.key,
+    required this.icon,
     required this.label,
     this.value,
     this.warning = false,
+    this.warningLabel = '自动备份失败',
     this.dimmed = false,
+    this.locked = false,
     this.onTap,
   });
 
+  final IconData icon;
   final String label;
   final String? value;
 
-  /// 自动备份失败时在行尾亮一个红点，提醒进备份页查看。
+  /// 自动备份失败或超过 7 天未成功时在行尾亮一个红点，提醒进备份页查看。
   final bool warning;
+  final String warningLabel;
 
   /// 不可用时整行降低对比度。
   final bool dimmed;
+  final bool locked;
   final VoidCallback? onTap;
 
   @override
@@ -462,27 +811,48 @@ class _AccountRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 14, onTap == null ? 16 : 10, 14),
+        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
         child: Row(
           children: [
+            Container(
+              width: 30,
+              height: 30,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: dimmed
+                    ? scheme.surfaceContainerHighest
+                    : scheme.primaryContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                icon,
+                size: 16,
+                color: dimmed ? scheme.onSurfaceVariant : scheme.primary,
+              ),
+            ),
+            const SizedBox(width: 12),
             Expanded(
               child: Text(
                 label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 14.5,
-                  color: dimmed ? scheme.onSurfaceVariant : null,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: dimmed ? scheme.onSurfaceVariant : scheme.onSurface,
                 ),
               ),
             ),
             if (value != null)
               Text(
                 value!,
-                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+                maxLines: 1,
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
               ),
             if (warning) ...[
               const SizedBox(width: 6),
               Semantics(
-                label: '自动备份失败',
+                label: warningLabel,
                 child: Container(
                   key: const Key('backup_warning_dot'),
                   width: 7,
@@ -494,14 +864,12 @@ class _AccountRow extends StatelessWidget {
                 ),
               ),
             ],
-            if (onTap != null) ...[
-              const SizedBox(width: 2),
-              Icon(
-                Icons.chevron_right,
-                size: 18,
-                color: scheme.onSurfaceVariant,
-              ),
-            ],
+            const SizedBox(width: 2),
+            Icon(
+              locked ? Icons.lock_outline : Icons.chevron_right,
+              size: 18,
+              color: scheme.onSurfaceVariant,
+            ),
           ],
         ),
       ),
